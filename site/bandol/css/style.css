@@ -629,7 +629,7 @@ body.clay .g-goto:hover, body.clay .g-close:hover { background: rgb(0 0 0 / .05)
   .seg button, .chapters button { font-size: 11px; line-height: 14px; padding: 6px 12px; }
   .chapters button { padding: 6px 5px; }
   .chapters button[data-ch="overview"] { padding-left: 10px; }
-  #credits-btn { font-size: 14px; }
+  #credits-btn { font-size: 14px; width: 26px; height: 26px; line-height: 26px; right: 3px; } /* centred in the © bubble, which is as tall as the slimmer bar */
   #pairs-btn { top: 64px; height: 40px; padding: 0 12px 0 2px; gap: 6px; border-radius: 20px; }
   .fan { width: 60px; height: 40px; }
   .fan-card { width: 28px; height: 38px; margin-left: -14px; bottom: 5px; border-radius: 6px; }
