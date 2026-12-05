@@ -112,9 +112,7 @@ const [ortho, terrain, site, buildings, hdr, , bistro, stool, plant, succulent, 
   step(json('data/site.json')),
   json('data/buildings.json'),
   // the real high-dynamic-range sky (not an 8-bit copy): bright sun glints on glass, alu and zinc; also lights the photo render
-  // iPhones can't filter 32-bit float textures (no OES_texture_float_linear): there the environment map
-  // came out black and every lit surface with it. Half float is filterable everywhere and looks the same.
-  step(new RGBELoader().setDataType(renderer.extensions.has('OES_texture_float_linear') ? THREE.FloatType : THREE.HalfFloatType).loadAsync('assets/hdri/lenong_2_1k.hdr').then((t) => { t.mapping = THREE.EquirectangularReflectionMapping; return t; })
+  step(new RGBELoader().setDataType(THREE.FloatType).loadAsync('assets/hdri/lenong_2_1k.hdr').then((t) => { t.mapping = THREE.EquirectangularReflectionMapping; return t; })
     .catch(() => new THREE.TextureLoader().loadAsync('assets/hdri/lenong_2_1k.jpg').then((t) => { t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.SRGBColorSpace; return t; })).catch(() => null)),
   step(loadPBR(renderer)),
   step(model('outdoor_table_chair_set_01')),
@@ -134,7 +132,19 @@ ortho.colorSpace = THREE.SRGBColorSpace;
 ortho.anisotropy = renderer.capabilities.getMaxAnisotropy();
 if (hdr) {
   const pm = new THREE.PMREMGenerator(renderer);
-  scene.environment = pm.fromEquirectangular(hdr).texture;
+  // The sun in this sky reaches ~113,000, past the largest half float (65,504) that the environment
+  // map is stored in. iPhone GPUs turn that overflow into infinity, the blur turns it into NaN, and
+  // every lit surface renders black. So the environment is built from a copy capped just below it.
+  let src = hdr;
+  if (hdr.type === THREE.FloatType) {
+    const d = hdr.image.data, h = new Uint16Array(d.length);
+    for (let i = 0; i < d.length; i++) h[i] = THREE.DataUtils.toHalfFloat(Math.min(d[i], 65000));
+    src = new THREE.DataTexture(h, hdr.image.width, hdr.image.height, hdr.format, THREE.HalfFloatType);
+    Object.assign(src, { mapping: hdr.mapping, colorSpace: hdr.colorSpace, flipY: hdr.flipY, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
+    src.needsUpdate = true;
+  }
+  scene.environment = pm.fromEquirectangular(src).texture;
+  if (src !== hdr) src.dispose();
   scene.environmentIntensity = 0.7;
   scene.environmentRotation.y = 2.2;
   pm.dispose(); // hdr itself is kept: the path tracer samples it directly
