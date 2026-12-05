@@ -21,6 +21,7 @@ import { MeshSurfaceSampler } from 'three/addons/math/MeshSurfaceSampler.js';
 import { loadPeople, faceCamera, figure, FIG } from './people.js';
 import { startupSound, ambience, clickSound } from './sound.js';
 import { createPhotoMode } from './photo.js';
+import { mergeStatic } from './merge.js';
 
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const mobile = innerWidth <= 720;
@@ -81,7 +82,7 @@ scene.add(hemi);
 
 // --- Load ---------------------------------------------------------------------
 const pct = $('#loader-pct');
-let loaded = 0; const TOTAL = 11;
+let loaded = 0; const TOTAL = 12; // the last step is the GPU warm-up below
 const step = (p) => p.then((v) => { const f = ++loaded / TOTAL; pct.textContent = String(Math.round(f * 100)).padStart(2, '0'); document.body.style.setProperty('--p', f.toFixed(3)); return v; });
 const json = (url) => fetch(url).then((r) => r.json());
 const gltf = new GLTFLoader();
@@ -226,6 +227,18 @@ for (const v of ['before', 'after']) {
   scene.add(c.root);
 }
 clubs.after.root.visible = false;
+// The interior lamp: showing or hiding a light rebuilds every shader (a long stall on a phone at each
+// Existant/Projet switch), so it stays in the scene for good and is just dimmed to 0 with its club house.
+const lamps = [];
+for (const c of Object.values(clubs)) c.root.traverse((o) => { if (o.isPointLight) lamps.push([o, o.intensity, c.root]); });
+for (const [l] of lamps) scene.attach(l);
+const syncLamps = () => { for (const [l, on, root] of lamps) l.intensity = root.visible ? on : 0; };
+syncLamps();
+// Fewer, larger meshes: the same image for a fraction of the draw calls (see merge.js).
+if (!/[?&]off=[^&]*merge/.test(location.search)) {
+  const st = [mergeStatic(courts), ...Object.values(clubs).map((c) => mergeStatic(c.root, [c.roofs, c.upper, c.interior]))];
+  console.info('merged meshes', st.map((x) => `${x.before}→${x.after}`).join(' · '));
+}
 const settleVariants = () => { clubs.before.root.visible = mode === 'before'; clubs.after.root.visible = mode === 'after'; shadowDirty = true; };
 const SCAN_FROM = CLUB.x - 37, SCAN_TO = CLUB.x + 15;
 let mode = 'before';
@@ -311,7 +324,8 @@ const ui = createUI({
 const v3 = new THREE.Vector3();
 const view = { x: 0, y: 0 };
 const clock = new THREE.Clock();
-let tiltIn = 0;
+let tiltIn = 0, introShadow = 0, lastSig = 0, still = 0;
+const lastM = new Float64Array(16), lastP = new Float64Array(16);
 const readout = $('#coords');
 let lastReadout = '';
 // Keep the frame rate up: step the resolution down when frames run long, back up when there is room.
@@ -371,7 +385,7 @@ function tick() {
       sweep = now + 900;
       reveal.uSolid.value = 1e5; reveal.uWire.value = 0;
       wires.forEach((w) => { w.visible = false; });
-      sun.shadow.intensity = 1;
+      sun.shadow.intensity = 1; shadowDirty = true;
       document.body.classList.remove('revealing');
     }
   }
@@ -445,9 +459,23 @@ function tick() {
   const ro = `${lat.toFixed(5)}° N  ${lon.toFixed(5)}° E  ·  ALT ${camera.position.y.toFixed(0)} M`;
   if (ro !== lastReadout) readout.textContent = lastReadout = ro;
 
-  if (intro || scan || shadowDirty) { renderer.shadowMap.needsUpdate = true; shadowDirty = false; }
-  adaptResolution(dt, now);
-  if (!photo.render()) composer.render();
+  // The scene doesn't move during the intro, only the camera (and with it the little billboard
+  // figures): their shadows are refreshed every 4th frame there instead of every frame.
+  syncLamps();
+  if (scan || shadowDirty || (intro && ++introShadow % 4 === 0)) { renderer.shadowMap.needsUpdate = true; shadowDirty = false; }
+  // Once the view has been still for half a second, only the water is moving: draw every other
+  // frame then, which halves the heat a phone builds up while someone reads a card.
+  const me = camera.matrixWorld.elements, pe = camera.projectionMatrix.elements, ru = reveal;
+  const sig = ru.uClay.value + ru.uReal.value * 3 + ru.uSolid.value * 5 + ru.uWire.value * 7 + ru.uCut.value.x * 11 + ru.uCut.value.w * 13
+    + renderer.toneMappingExposure * 17 + tiltH.uniforms.h.value * 1e4 + (tiltH.enabled ? 29 : 0);
+  // the orbit's ease-out never quite reaches 0: moves under a tenth of a pixel count as still
+  let moved = Math.abs(sig - lastSig) > 1e-4; // the diorama blur eases in forever too
+  const tol = 1e-4 * camera.position.distanceTo(controls.target); // ~1/20 px of movement at that distance
+  for (let i = 0; i < 16 && !moved; i++) moved = Math.abs(me[i] - lastM[i]) > (i >= 12 ? tol : 1e-4) || Math.abs(pe[i] - lastP[i]) > 1e-5;
+  still = moved ? 0 : still + 1; lastSig = sig; lastM.set(me); lastP.set(pe);
+  const rest = still > 30 && (still & 1) === 1 && !intro && !scan && !fly && !sweep;
+  if (!rest && still <= 30) adaptResolution(dt, now);
+  if (!photo.render() && !rest) composer.render();
   requestAnimationFrame(tick);
 }
 
@@ -553,7 +581,7 @@ function surfaceDots(roots, perM2, cap) {
   const out = [], p = new THREE.Vector3();
   const meshes = [];
   roots.forEach((r) => r.traverse((o) => {
-    if (!o.isMesh || o.isInstancedMesh || o.userData.figure || o.userData.glass || o.material?.transparent || !o.visible) return;
+    if (!o.isMesh || o.isInstancedMesh || o.userData.figure || o.userData.glass || o.userData.photoOnly || o.material?.transparent || !o.visible) return;
     meshes.push(o);
   }));
   const samplers = meshes.map((o) => {
@@ -593,7 +621,27 @@ if (reduced) { reveal.uSolid.value = 1e5; wires.forEach((w) => { w.visible = fal
 camera.position.copy(local(60, 560, 420).sub(OVERVIEW_T).multiplyScalar(LENS * 0.9).add(OVERVIEW_T));
 controls.target.copy(OVERVIEW.target);
 controls.autoRotateSpeed = 0.35;
-renderer.compile(scene, camera);
+// Warm-up, while the loader is still up: compile every shader (both club houses, the interior, the
+// shadow and post passes) and send every mesh and texture to the GPU now, so nothing stalls the
+// first time the visitor turns to it. Phones pay most for these first-use hitches.
+async function warmUp() {
+  const shown = [], culled = [];
+  scene.traverse((o) => {
+    if (!o.visible && !o.isLight) { o.visible = true; shown.push(o); }
+    if (o.frustumCulled) { o.frustumCulled = false; culled.push(o); }
+  });
+  const passes = [tiltH, tiltV, gtao].filter(Boolean).map((p) => [p, p.enabled]);
+  passes.forEach(([p]) => { p.enabled = true; });
+  try { await renderer.compileAsync(scene, camera); } catch { renderer.compile(scene, camera); }
+  renderer.shadowMap.needsUpdate = true;
+  composer.render();
+  await new Promise((r) => requestAnimationFrame(r));
+  shown.forEach((o) => { o.visible = false; });
+  culled.forEach((o) => { o.frustumCulled = true; });
+  passes.forEach(([p, on]) => { p.enabled = on; });
+  shadowDirty = true;
+}
+await step(warmUp());
 const match = setupMatch();
 // Browsers only allow sound after a click, so the intro waits for Entrer: the chime then plays with it.
 const begin = () => requestAnimationFrame(() => {

@@ -679,3 +679,18 @@ html { background: #efebe4; }
   }
   #panel:not(.peek) .panel-grab::before { width: 28px; }
 }
+
+/* --- Faded out = gone: a blurred label at opacity 0 over the live 3D still costs a phone every frame,
+   so once a pin, label or callout has faded it also leaves the page (visibility), then comes back at once. */
+#pins { transition: opacity .7s var(--ease-out, ease), visibility 0s; }
+body.revealing #pins { visibility: hidden; transition: opacity .7s var(--ease-out, ease), visibility 0s .7s; }
+#callouts { transition: opacity .4s var(--ease-out), visibility 0s; }
+body[data-mode="before"] #callouts, body.revealing #callouts { visibility: hidden; transition: opacity .4s var(--ease-out), visibility 0s .4s; }
+.callout { transition: opacity .38s var(--ease-out), visibility 0s; }
+.callout:not(.in), .callout.off { visibility: hidden; transition: opacity .38s var(--ease-out), visibility 0s .38s; }
+.pin { transition: opacity .2s var(--ease-out), visibility 0s; }
+.pin.hidden { visibility: hidden; transition: opacity .2s var(--ease-out), visibility 0s .2s; }
+.pin-label { transition: opacity .2s var(--ease-out), transform .38s var(--ease-out), visibility 0s; }
+.pin.far .pin-label { visibility: hidden; transition: opacity .2s var(--ease-out), transform .38s var(--ease-out), visibility 0s .2s; }
+.pin:hover .pin-label, .pin.active .pin-label, .pin:focus-visible .pin-label { visibility: inherit; transition: opacity .2s var(--ease-out), transform .38s var(--ease-out), visibility 0s; }
+body.panel-open .pin:not(.active) .pin-label { visibility: hidden; transition: opacity .2s var(--ease-out), transform .38s var(--ease-out), visibility 0s .2s; }
