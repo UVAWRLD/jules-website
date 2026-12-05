@@ -87,6 +87,15 @@
           "value": "noindex, nofollow"
         }
       ]
+    },
+    {
+      "source": "/pemco(.*)",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        }
+      ]
     }
   ]
 }
