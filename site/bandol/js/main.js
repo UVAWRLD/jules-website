@@ -570,7 +570,8 @@ controls.target.copy(OVERVIEW.target);
 controls.autoRotateSpeed = 0.35;
 renderer.compile(scene, camera);
 const match = setupMatch();
-requestAnimationFrame(() => {
+// Browsers only allow sound after a click, so the intro waits for Entrer: the chime then plays with it.
+const begin = () => requestAnimationFrame(() => {
   document.body.classList.add('ready');
   if (match) { tick(); return; }
   if (!reduced) { intro = performance.now(); document.body.classList.add('revealing'); }
@@ -579,6 +580,14 @@ requestAnimationFrame(() => {
   setTimeout(() => { if (!fly) controls.autoRotate = !reduced; }, 6500);
   tick();
 });
+if (match) begin();
+else {
+  const enter = $('#enter');
+  document.body.classList.add('loaded');
+  enter.hidden = false;
+  enter.focus({ preventScroll: true });
+  enter.addEventListener('click', begin, { once: true });
+}
 canvas.addEventListener('pointerdown', () => { if (photo.active) return; controls.autoRotate = false; fly = null; controls.enabled = true; });
 controls.addEventListener('end', () => { shadowDirty = true; });
 

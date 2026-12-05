@@ -51,6 +51,11 @@ body.ready #loader { opacity: 0; pointer-events: none; }
   mask: radial-gradient(circle at 50% 50%, #000 calc(var(--p, 0) * 75%), transparent calc(var(--p, 0) * 75% + 14%));
 }
 #loader > * { position: relative; padding: 4px 8px; background: rgb(244 242 238 / .9); border-radius: 999px; }
+/* loaded: the count gives way to Entrer (a click lets the browser play the startup chime) */
+body.loaded #loader > .mono { display: none; }
+#loader > #enter { padding: 7px 16px; color: #9a3510; background: linear-gradient(180deg, rgb(255 150 105 / .3), rgb(255 106 43 / .16)); animation: crest-in .7s var(--ease-layout) both; }
+#loader > #enter[hidden] { display: none; }
+body:not(.ready) :is(#changes, #pins, #callouts) { visibility: hidden; } /* nothing placed until the visitor enters */
 .chrome, #intro, #capsule { opacity: 0; transform: translateY(24px) scale(.98); }
 body.ready .chrome, body.ready #intro, body.ready #capsule {
   opacity: 1; transform: none;
