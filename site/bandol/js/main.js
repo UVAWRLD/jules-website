@@ -485,7 +485,18 @@ $('#photo-btn').addEventListener('click', () => photo.enter());
 
 // --- Look: real materials or white architectural model -------------------------------
 let clayTarget = 0, sweep = 0;
-const setLookUI = (v) => document.querySelectorAll('#look button').forEach((x) => x.classList.toggle('active', x.dataset.look === v));
+let lookUI = 'clay';
+function setLookUI(v, slide = true) {
+  lookUI = v;
+  const el = document.querySelector('#look');
+  let on = null;
+  el.querySelectorAll('button').forEach((x) => { x.classList.toggle('active', x.dataset.look === v); if (x.dataset.look === v) on = x; });
+  el.classList.toggle('no-slide', !slide);
+  el.style.setProperty('--tx', on.offsetLeft + 'px');
+  el.style.setProperty('--tw', on.offsetWidth + 'px');
+}
+document.fonts.ready.then(() => setLookUI(lookUI, false));
+addEventListener('resize', () => setLookUI(lookUI, false));
 let autoProject = true; // the first time, Existant turns into Projet on its own; any choice of the user's cancels it
 function endSweep() {
   sweep = 0; reveal.uReal.value = -100; reveal.uClay.value = clayTarget = 0; applyLook(0); setLookUI('real');
@@ -561,7 +572,7 @@ leadMat.userData.clay = { amt: 0 };
 patchScene(scene);
 let intro = 0;
 // Open as the white architectural model; the intro then turns it real (see the sweep in tick).
-if (!reduced) { reveal.uClay.value = clayTarget = 1; applyLook(1); setLookUI('clay'); } else applyLook(0);
+if (!reduced) { reveal.uClay.value = clayTarget = 1; applyLook(1); setLookUI('clay', false); } else { applyLook(0); setLookUI('real', false); }
 if (reduced) { reveal.uSolid.value = 1e5; wires.forEach((w) => { w.visible = false; }); sun.shadow.intensity = 1; }
 
 // Entrance: start high above the headland and settle on the overview while the model forms.

@@ -53,7 +53,8 @@ body.ready #loader { opacity: 0; pointer-events: none; }
 #loader > * { position: relative; padding: 4px 8px; background: rgb(244 242 238 / .9); border-radius: 999px; }
 /* loaded: the count gives way to Entrer (a click lets the browser play the startup chime) */
 body.loaded #loader > .mono { display: none; }
-#loader > #enter { padding: 7px 16px; color: #9a3510; background: linear-gradient(180deg, rgb(255 150 105 / .3), rgb(255 106 43 / .16)); animation: crest-in .7s var(--ease-layout) both; }
+#loader > #enter { padding: 7px 16px; color: #1e1c19; background: rgb(30 25 20 / .06); box-shadow: inset 0 0 0 1px rgb(30 25 20 / .14); animation: crest-in .7s var(--ease-layout) both; }
+#loader > #enter:hover { background: rgb(30 25 20 / .1); box-shadow: inset 0 0 0 1px rgb(30 25 20 / .22); }
 #loader > #enter[hidden] { display: none; }
 body:not(.ready) :is(#changes, #pins, #callouts) { visibility: hidden; } /* nothing placed until the visitor enters */
 .chrome, #intro, #capsule { opacity: 0; transform: translateY(24px) scale(.98); }
@@ -95,6 +96,14 @@ body.ready #capsule { transition-delay: 1.04s; }
 }
 .look button { padding: 6px 12px; }
 #look { transition: opacity .18s var(--ease-in), translate .18s var(--ease-in); }
+/* the active pill slides between Réel and Maquette */
+#look::before {
+  content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: var(--tw, 0); transform: translateX(var(--tx, 0));
+  border-radius: 999px; background: rgb(255 255 255 / .1); transition: transform .42s var(--ease-out), width .42s var(--ease-out);
+}
+body.clay #look::before { background: rgb(0 0 0 / .07); }
+#look.no-slide::before { transition: none; }
+#look button.active, body.clay #look button.active { background: transparent; }
 body.panel-open #look { opacity: 0; translate: 0 -8px; pointer-events: none; }
 
 /* --- Material callouts (architectural-drawing style) ------------------------ */
