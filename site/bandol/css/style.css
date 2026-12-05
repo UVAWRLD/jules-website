@@ -616,3 +616,33 @@ body.clay .g-goto:hover, body.clay .g-close:hover { background: rgb(0 0 0 / .05)
   .g-frame { height: auto; width: 100%; max-height: 100%; align-self: center; border-radius: 20px; }
   .g-prev, .g-next { display: none; }
 }
+
+/* --- Phones: everything one step smaller, the numbered list always there, smaller pins --- */
+@media (max-width: 720px) {
+  #intro { gap: 12px; bottom: 116px; }
+  #intro h1 { font-size: 34px; }
+  .lede { font-size: 13px; line-height: 20px; }
+  #intro .micro { font-size: 9px; }
+  .cta { padding: 5px 12px; font-size: 12px; line-height: 16px; }
+  #capsule { padding: 3px 62px 3px 3px; }
+  #mode { padding: 3px; }
+  .seg button, .chapters button { font-size: 11px; line-height: 14px; padding: 6px 12px; }
+  .chapters button { padding: 6px 5px; }
+  .chapters button[data-ch="overview"] { padding-left: 10px; }
+  #credits-btn { font-size: 14px; }
+  #pairs-btn { top: 64px; height: 40px; padding: 0 12px 0 2px; gap: 6px; border-radius: 20px; }
+  .fan { width: 60px; height: 40px; }
+  .fan-card { width: 28px; height: 38px; margin-left: -14px; bottom: 5px; border-radius: 6px; }
+  .fan-card:nth-child(1) { --x: -14px; }
+  .fan-card:nth-child(2) { --x: 14px; }
+  .pairs-title { font-size: 12px; line-height: 16px; }
+  body.ready #changes { opacity: 1; pointer-events: auto; }
+  body.ready.panel-open #changes { opacity: 0; pointer-events: none; }
+  #changes { top: 116px; }
+  #changes button { padding: 4px 6px; font-size: 11px; }
+  .pin { margin: -14px 0 0 -14px; }
+  .pin-dot { width: 28px; height: 28px; }
+  .pin-dot::after { width: 22px; height: 22px; margin: -11px 0 0 -11px; }
+  .pin-dot::before { width: 11px; height: 11px; margin: -5.5px 0 0 -5.5px; }
+  .pin-label { margin-left: -8px; padding: 3px 8px; font-size: 10px; line-height: 14px; }
+}
