@@ -413,7 +413,8 @@ function tick() {
   {
     const open = document.body.classList.contains('panel-open');
     const mobile = innerWidth <= 720;
-    const tx = open && !mobile ? 212 : 0, ty = open && mobile ? innerHeight * 0.27 : 0;
+    const full = document.body.classList.contains('panel-full'); // phones: the sheet's tucked or pulled up
+    const tx = open && !mobile ? 212 : 0, ty = open && mobile ? innerHeight * (full ? 0.27 : 0.1) : 0;
     view.x += (tx - view.x) * Math.min(1, dt * 5);
     view.y += (ty - view.y) * Math.min(1, dt * 5);
     if (Math.abs(view.x) + Math.abs(view.y) > 0.5) camera.setViewOffset(innerWidth, innerHeight, view.x, view.y, innerWidth, innerHeight);

@@ -106,6 +106,51 @@ export function createUI({ hotspots, onSelect, onOverview, onMode, onClose }) {
   const nav = $('.panel-nav', panel), head = $('.panel-head', panel), narrow = matchMedia('(max-width: 720px)');
   const placeNav = () => { if (narrow.matches) head.insertBefore(nav, $('#panel-close')); else body.appendChild(nav); };
   narrow.addEventListener('change', placeNav); placeNav();
+  // On a phone the card opens as a sheet that shows only its head and title, so the model stays in view;
+  // pull it up (or tap it) for the photos and details, pull it back down to tuck it away.
+  const grab = $('.panel-grab', panel);
+  const setPeek = (on) => {
+    on = on && narrow.matches;
+    panel.classList.toggle('peek', on);
+    document.body.classList.toggle('panel-full', !on);
+    grab.setAttribute('aria-expanded', String(!on));
+    grab.setAttribute('aria-label', on ? 'Afficher le détail' : 'Réduire');
+    if (on) body.scrollTop = 0;
+    requestAnimationFrame(scrollHints);
+  };
+  const measurePeek = () => {
+    if (!narrow.matches) return;
+    const top = panel.getBoundingClientRect().top, cap = $('#p-caption').getBoundingClientRect().bottom + body.scrollTop;
+    panel.style.setProperty('--peek', `${Math.ceil(cap - top + 10)}px`);
+  };
+  addEventListener('resize', measurePeek);
+  narrow.addEventListener('change', () => setPeek(panel.classList.contains('peek')));
+  grab.addEventListener('click', (e) => { if (e.detail === 0) setPeek(!panel.classList.contains('peek')); }); // keyboard; touch goes through the drag below
+  let drag = null;
+  panel.addEventListener('pointerdown', (e) => {
+    if (!narrow.matches || e.button > 0 || e.target.closest('button:not(.panel-grab), input, a')) return;
+    if (!panel.classList.contains('peek') && !e.target.closest('.panel-grab, .panel-head')) return; // open: dragged by its head only
+    drag = { id: e.pointerId, y: e.clientY, h: panel.getBoundingClientRect().height, moved: false, peek: panel.classList.contains('peek'), grab: !!e.target.closest('.panel-grab') };
+  });
+  addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const dy = e.clientY - drag.y;
+    if (!drag.moved && Math.abs(dy) < 6) return;
+    if (!drag.moved) { drag.moved = true; panel.classList.add('dragging'); }
+    const peekH = parseFloat(getComputedStyle(panel).getPropertyValue('--peek')) || 160;
+    panel.style.maxHeight = `${Math.max(peekH * 0.85, Math.min(innerHeight * 0.62, drag.h - dy))}px`;
+  });
+  const endDrag = (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const { moved, peek, grab: onGrab, y } = drag, dy = e.clientY - y;
+    drag = null;
+    panel.classList.remove('dragging');
+    panel.style.maxHeight = '';
+    if (!moved) { if (peek || onGrab) setPeek(!peek); return; }
+    setPeek(peek ? dy > -40 : dy > 40);
+  };
+  addEventListener('pointerup', endDrag);
+  addEventListener('pointercancel', endDrag);
   const slider = $('#compare-range');
   slider.addEventListener('input', () => panel.style.setProperty('--split', `${slider.value}%`));
   $('#panel-close').addEventListener('click', () => { close(); onClose(); setChapter('overview'); });
@@ -165,6 +210,7 @@ export function createUI({ hotspots, onSelect, onOverview, onMode, onClose }) {
     panel.classList.remove('in'); void panel.offsetWidth; panel.classList.add('in');
     body.scrollTop = 0; requestAnimationFrame(scrollHints);
     document.body.classList.add('panel-open');
+    setPeek(true); requestAnimationFrame(measurePeek);
     fillMedia(h);
     setChapter(h.chapter);
     showCallouts(h);
@@ -175,7 +221,7 @@ export function createUI({ hotspots, onSelect, onOverview, onMode, onClose }) {
     pins.forEach((p) => p.classList.remove('active'));
     markList(-1);
     panel.classList.remove('in');
-    document.body.classList.remove('panel-open');
+    document.body.classList.remove('panel-open', 'panel-full');
     showCallouts(null);
   }
 

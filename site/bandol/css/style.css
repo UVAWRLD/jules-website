@@ -659,3 +659,23 @@ html { background: #efebe4; }
   #credits { bottom: calc(120px + env(safe-area-inset-bottom)); }
   #panel { bottom: calc(8px + env(safe-area-inset-bottom)); }
 }
+
+/* --- Phones: the card is a sheet. Tucked, it shows its head and title; pulled up, everything --- */
+.panel-grab { display: none; }
+@media (max-width: 720px) {
+  #panel { padding-top: 20px; max-height: 62dvh; }
+  #panel.in { transition: opacity .5s var(--ease-out) .1s, transform .5s var(--ease-out) .1s, max-height .45s var(--ease-out); }
+  #panel.peek { max-height: var(--peek, 160px); touch-action: none; }
+  #panel.peek .panel-body { overflow: hidden; }
+  #panel.peek .panel-view::after { opacity: 0; }
+  #panel.dragging { transition: none; }
+  .panel-head { touch-action: none; }
+  .panel-grab {
+    display: block; position: absolute; top: 0; left: 50%; translate: -50% 0; width: 96px; height: 20px; padding: 0; z-index: 3; touch-action: none;
+  }
+  .panel-grab::before {
+    content: ""; display: block; width: 36px; height: 4px; margin: 8px auto 0; border-radius: 2px;
+    background: var(--ink-4); opacity: .55; transition: opacity .2s, width .3s var(--ease-out);
+  }
+  #panel:not(.peek) .panel-grab::before { width: 28px; }
+}
