@@ -22,9 +22,24 @@
     }
     return ctx;
   };
+  // ?debug&off=post,bloom,tilt,env,shadow,msaa : switch pieces off to find what breaks
+  const off = (new URLSearchParams(location.search).get('off') || '').split(',').filter(Boolean);
+  let applied = false;
+  const apply = (B) => {
+    applied = true;
+    const P = B.composer.passes;
+    if (off.includes('bloom')) B.bloom.enabled = false;
+    if (off.includes('tilt')) P.forEach((p) => { if (p.uniforms?.h || p.uniforms?.v) { p.enabled = false; Object.defineProperty(p, 'enabled', { get: () => false, set() {} }); } });
+    if (off.includes('env')) { B.scene.environment = null; }
+    if (off.includes('shadow')) { B.renderer.shadowMap.enabled = false; B.scene.traverse((o) => o.material && [].concat(o.material).forEach((m) => (m.needsUpdate = true))); }
+    if (off.includes('msaa')) { B.composer.renderTarget1.samples = 0; B.composer.renderTarget2.samples = 0; }
+    if (off.includes('post')) B.composer.render = () => B.renderer.render(B.scene, B.camera);
+    log('OFF', off.join(','), 'passes', P.map((p) => p.constructor.name + (p.enabled ? '' : '(off)')).join(' '));
+  };
   let n = 0;
   const tick = () => {
     const B = window.__bandol;
+    if (B && !applied) apply(B);
     if (B && ++n % 120 === 1) {
       const r = B.renderer, i = r.info;
       log('t', Math.round(performance.now() / 1000), 'calls', i.render.calls, 'tris', i.render.triangles, 'geo', i.memory.geometries, 'tex', i.memory.textures, 'progs', i.programs?.length, 'pr', r.getPixelRatio(), 'hdr', B.hdr?.type, 'lost', r.getContext().isContextLost(), 'cls', document.body.className);
