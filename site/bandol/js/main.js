@@ -550,7 +550,7 @@ function surfaceDots(roots, perM2, cap) {
 const wires = [];
 if (!reduced) {
   const geo = (roots, d, cap) => surfaceDots(roots, d, cap);
-  [[geo([clubs.before.root], 9, 60000), 0.4], [geo([courts], 0.9, 90000), 0.75], [geo([world.neighbours], 0.7, 160000), 0.8], [world.dotsGeo, 0.95]]
+  [[geo([clubs.before.root], 18, 120000), 0.34], [geo([courts], 1.8, 180000), 0.62], [geo([world.neighbours], 1.4, 320000), 0.66], [world.dotsGeo, 0.78]]
     .forEach(([g, size]) => { const d = revealDots(g, size); scene.add(d); wires.push(d); });
 }
 for (const c of Object.values(clubs)) c.root.traverse((o) => {

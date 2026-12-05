@@ -296,9 +296,9 @@ export async function buildTerrain(scene, { ortho, terrain, buildings, avoid }) 
   scene.add(pines);
 
   const dp = [];
-  for (let zz = minZ + 1; zz < maxZ - 1; zz += 1.15) for (let x = minX + 1; x < maxX - 1; x += 1.15) {
+  for (let zz = minZ + 1; zz < maxZ - 1; zz += 0.8) for (let x = minX + 1; x < maxX - 1; x += 0.8) {
     if (Math.hypot(x - CLUB.x, zz - CLUB.z) > 230) continue;
-    dp.push(x + (Math.random() - 0.5) * 0.5, Math.max(heightAt(x, zz), 0.15) + 0.08, zz + (Math.random() - 0.5) * 0.5);
+    dp.push(x + (Math.random() - 0.5) * 0.35, Math.max(heightAt(x, zz), 0.15) + 0.08, zz + (Math.random() - 0.5) * 0.35);
   }
   const dotsGeo = new THREE.BufferGeometry();
   dotsGeo.setAttribute('position', new THREE.Float32BufferAttribute(dp, 3));
