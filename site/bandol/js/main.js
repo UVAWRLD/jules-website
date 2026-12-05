@@ -29,7 +29,7 @@ const $ = (s) => document.querySelector(s);
 // --- Renderer, scene, camera --------------------------------------------------
 const canvas = $('#scene');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, LOW_MEM ? 1.5 : 1.75));
+renderer.setPixelRatio(Math.min(devicePixelRatio, LOW_MEM ? 1.25 : 1.75));
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -69,7 +69,7 @@ controls.zoomSpeed = 0.8;
 // Morning sun over the sea (south-east): lights the east front and the south terraces. HDRI for fill.
 const sun = new THREE.DirectionalLight(0xfff1e4, 2.5);
 sun.castShadow = true;
-sun.shadow.mapSize.setScalar(LOW_MEM ? 2048 : 4096);
+sun.shadow.mapSize.setScalar(LOW_MEM ? 1024 : 4096);
 sun.shadow.bias = -0.0003;
 sun.shadow.normalBias = 0.05;
 sun.shadow.intensity = 0;
@@ -306,7 +306,7 @@ let tiltIn = 0;
 const readout = $('#coords');
 let lastReadout = '';
 // Keep the frame rate up: step the resolution down when frames run long, back up when there is room.
-const PR_MAX = Math.min(devicePixelRatio, LOW_MEM ? 1.5 : 1.75), PR_MIN = Math.min(PR_MAX, LOW_MEM ? 1 : 1);
+const PR_MAX = Math.min(devicePixelRatio, LOW_MEM ? 1.25 : 1.75), PR_MIN = Math.min(PR_MAX, LOW_MEM ? 1 : 1);
 let pr = PR_MAX, frameAvg = 1 / 60, prCheck = 0, prDown = 0;
 function adaptResolution(dt, now) {
   if (intro || dt > 0.25 || document.hidden) return;
@@ -450,7 +450,7 @@ addEventListener('resize', () => {
 });
 
 // --- Post: MSAA buffer, ground-contact AO, tone mapping -----------------------------
-const rt = new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: LOW_MEM ? 2 : 4 });
+const rt = new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: LOW_MEM ? 0 : 4 });
 const composer = new EffectComposer(renderer, rt);
 composer.setPixelRatio(renderer.getPixelRatio());
 composer.setSize(innerWidth, innerHeight);
@@ -464,8 +464,9 @@ if (!mobile) {
   composer.addPass(gtao);
 }
 // Bloom: only what is brighter than white in the HDR buffer (sun glints on glass, alu, water) gets a soft halo.
-const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.18, 0.5, 1.1);
-composer.addPass(bloom);
+// (left out on phones: its chain of half-size buffers costs memory Safari doesn't have)
+const bloom = LOW_MEM ? null : new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.18, 0.5, 1.1);
+if (bloom) composer.addPass(bloom);
 // Tilt-shift: a gentle diorama blur above and below the focus band, stronger the further out we are.
 const tiltH = new ShaderPass(HorizontalTiltShiftShader), tiltV = new ShaderPass(VerticalTiltShiftShader);
 tiltH.uniforms.r.value = tiltV.uniforms.r.value = 0.52;

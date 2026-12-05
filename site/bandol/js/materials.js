@@ -39,6 +39,12 @@ const cache = {};
 // Phones and tablets: Safari kills a page that holds too much memory, so the texture pack is
 // halved there (1024 -> 512 px), which takes it from about 250 MB to about 60 MB on the GPU.
 export const LOW_MEM = innerWidth <= 720 || matchMedia('(pointer: coarse)').matches;
+// ...and they fetch smaller copies of the files outright (texture pack 512 px, model textures 256 px,
+// orthophoto 1024 px), so the full-size images are never decoded in the first place.
+if (LOW_MEM) THREE.DefaultLoadingManager.setURLModifier((u) => u
+  .replace(/assets\/tex\//, 'assets/tex-m/')
+  .replace(/assets\/ortho\.jpg$/, 'assets/ortho-m.jpg')
+  .replace(/(assets\/models\/.+?)(?<!\.m)\.jpg$/, '$1.m.jpg'));
 const shrunk = new WeakSet();
 export function shrink(t, max = 512) {
   const im = t.image;
