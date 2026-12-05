@@ -11,7 +11,7 @@ import { CLUB, COLORS, HOTSPOTS, GEO, PADEL, TENNIS_SURFACE, NOT_TENNIS } from '
 import { buildTerrain } from './terrain.js';
 import { buildClubhouse, setProps } from './clubhouse.js';
 import { createUI } from './ui.js';
-import { loadPBR, GROUND } from './materials.js';
+import { loadPBR, GROUND, LOW_MEM, shrink } from './materials.js';
 import { reveal, patchScene, revealDots } from './reveal.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { HorizontalTiltShiftShader } from 'three/addons/shaders/HorizontalTiltShiftShader.js';
@@ -29,7 +29,7 @@ const $ = (s) => document.querySelector(s);
 // --- Renderer, scene, camera --------------------------------------------------
 const canvas = $('#scene');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, mobile ? 2 : 1.75));
+renderer.setPixelRatio(Math.min(devicePixelRatio, LOW_MEM ? 1.5 : 1.75));
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -69,7 +69,7 @@ controls.zoomSpeed = 0.8;
 // Morning sun over the sea (south-east): lights the east front and the south terraces. HDRI for fill.
 const sun = new THREE.DirectionalLight(0xfff1e4, 2.5);
 sun.castShadow = true;
-sun.shadow.mapSize.set(4096, 4096);
+sun.shadow.mapSize.setScalar(LOW_MEM ? 2048 : 4096);
 sun.shadow.bias = -0.0003;
 sun.shadow.normalBias = 0.05;
 sun.shadow.intensity = 0;
@@ -101,7 +101,11 @@ async function model(name) {
     glb.fill(0x20, 20, 20 + jl); glb.set(enc, 20);
     dv.setUint32(20 + jl, bl, true); dv.setUint32(24 + jl, 0x004e4942, true);
     glb.set(bin, 28 + jl);
-    return (await gltf.parseAsync(glb.buffer, base)).scene;
+    const root = (await gltf.parseAsync(glb.buffer, base)).scene;
+    if (LOW_MEM) root.traverse((o) => [].concat(o.material || []).forEach((m) => {
+      for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap', 'alphaMap']) if (m[k]) shrink(m[k], 256);
+    }));
+    return root;
   } catch (e) { console.warn('model', name, e); return null; }
 }
 
@@ -302,7 +306,7 @@ let tiltIn = 0;
 const readout = $('#coords');
 let lastReadout = '';
 // Keep the frame rate up: step the resolution down when frames run long, back up when there is room.
-const PR_MAX = Math.min(devicePixelRatio, mobile ? 2 : 1.75), PR_MIN = Math.min(PR_MAX, mobile ? 1.25 : 1);
+const PR_MAX = Math.min(devicePixelRatio, LOW_MEM ? 1.5 : 1.75), PR_MIN = Math.min(PR_MAX, LOW_MEM ? 1 : 1);
 let pr = PR_MAX, frameAvg = 1 / 60, prCheck = 0, prDown = 0;
 function adaptResolution(dt, now) {
   if (intro || dt > 0.25 || document.hidden) return;
@@ -446,7 +450,7 @@ addEventListener('resize', () => {
 });
 
 // --- Post: MSAA buffer, ground-contact AO, tone mapping -----------------------------
-const rt = new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: 4 });
+const rt = new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: LOW_MEM ? 2 : 4 });
 const composer = new EffectComposer(renderer, rt);
 composer.setPixelRatio(renderer.getPixelRatio());
 composer.setSize(innerWidth, innerHeight);

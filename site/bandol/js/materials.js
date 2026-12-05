@@ -36,6 +36,21 @@ export const GROUND = { value: 0 };
 
 const loader = new THREE.TextureLoader();
 const cache = {};
+// Phones and tablets: Safari kills a page that holds too much memory, so the texture pack is
+// halved there (1024 -> 512 px), which takes it from about 250 MB to about 60 MB on the GPU.
+export const LOW_MEM = innerWidth <= 720 || matchMedia('(pointer: coarse)').matches;
+const shrunk = new WeakSet();
+export function shrink(t, max = 512) {
+  const im = t.image;
+  if (!im || shrunk.has(t) || im.width <= max) return t;
+  shrunk.add(t);
+  const k = max / Math.max(im.width, im.height);
+  const c = Object.assign(document.createElement('canvas'), { width: Math.round(im.width * k), height: Math.round(im.height * k) });
+  c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+  t.image = c;
+  t.needsUpdate = true;
+  return t;
+}
 
 async function load(url, color, metres, aniso) {
   let t;
@@ -47,7 +62,7 @@ async function load(url, color, metres, aniso) {
   t.repeat.set(1 / mu, 1 / mv);
   t.anisotropy = aniso;
   if (color) t.colorSpace = THREE.SRGBColorSpace;
-  return t;
+  return LOW_MEM ? shrink(t) : t;
 }
 
 export async function loadPBR(renderer) {
