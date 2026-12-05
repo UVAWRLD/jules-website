@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <base href="/bandol/">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TC Bandol Padel Horizon · Rénovation du club house</title>
+  <meta name="description" content="Projet de rénovation du club house du TC Bandol, au Capelan. Maquette 3D interactive.">
+  <link rel="stylesheet" href="css/fonts.css">
+  <link rel="icon" type="image/png" href="assets/brand/favicon.png">
+  <link rel="stylesheet" href="css/style.css">
+  <script type="importmap">
+    { "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.171.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.171.0/examples/jsm/",
+      "three/examples/jsm/": "https://cdn.jsdelivr.net/npm/three@0.171.0/examples/jsm/",
+      "three-mesh-bvh": "https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.7.6/build/index.module.js",
+      "three-gpu-pathtracer": "https://cdn.jsdelivr.net/npm/three-gpu-pathtracer@0.0.23/build/index.module.js"
+    } }
+  </script>
+</head>
+<body data-mode="before" class="clay">
+  <canvas id="scene" aria-label="Maquette 3D du Capelan et du club house"></canvas>
+  <div class="vignette" aria-hidden="true"></div>
+
+  <div id="loader" aria-live="polite">
+    <img class="loader-crest" src="assets/brand/crest.png" alt="" width="72" height="72">
+    <span class="mono">Chargement du site</span>
+    <span class="mono"><span id="loader-pct">00</span>%</span>
+  </div>
+
+  <header class="chrome">
+    <a class="mark" href="./" aria-label="TC Bandol Padel Horizon">
+      <img class="mark-crest" src="assets/brand/crest.png" alt="Tennis Padel Club Bandol" width="44" height="44">
+      <span class="mark-rule" aria-hidden="true"></span>
+      <img class="mark-ph" src="assets/brand/padel-horizon.png" alt="Padel Horizon" width="80" height="22">
+    </a>
+    <div class="chrome-r">
+      <div class="meta mono">
+        <span>DSP 2026 · Bandol, Var</span>
+        <span id="coords">—</span>
+      </div>
+      <div id="look" class="seg look" role="group" aria-label="Rendu">
+        <button data-look="real" class="active">Réel</button>
+        <button data-look="clay">Maquette</button>
+      </div>
+    </div>
+  </header>
+
+  <section id="intro">
+    <h1 class="serif">Le club house, face à la mer.</h1>
+    <p class="lede">Rénovation du Tennis Club de Bandol, au Capelan. <span>Dix changements, sur la vraie parcelle.</span></p>
+    <p class="micro mono">Maquette 3D · orthophoto IGN · photos du site</p>
+    <button id="start" class="cta">Voir le projet</button>
+  </section>
+
+  <div id="callouts" aria-hidden="true"></div>
+  <div id="pins" aria-label="Points du projet"></div>
+  <nav id="changes" aria-label="Liste des changements"></nav>
+
+  <aside id="panel" aria-live="polite">
+    <div class="panel-head mono">
+      <span id="p-index">01 / 10</span>
+      <span id="p-chapter">Extérieur</span>
+      <nav class="panel-nav">
+        <button id="prev" aria-label="Précédent">←</button>
+        <button id="next" aria-label="Suivant">→</button>
+      </nav>
+      <button id="panel-close" aria-label="Fermer">Fermer</button>
+    </div>
+    <div class="panel-view"><div class="panel-body">
+    <h2 id="p-title" class="two-tone"></h2>
+    <p id="p-caption" class="micro mono"></p>
+
+    <div id="media" data-state="loading">
+      <div class="frame">
+        <img id="img-before" alt="Photo du site aujourd’hui">
+        <img id="img-after" alt="Rendu du projet">
+        <span class="badge badge-before mono">Existant</span>
+        <span class="badge badge-after mono">Projet</span>
+        <input id="compare-range" type="range" min="0" max="100" value="50" aria-label="Comparer existant et projet">
+        <button id="photo-next" class="mono" hidden>Photo suivante</button>
+      </div>
+      <p id="media-tag" class="micro mono"></p>
+    </div>
+
+    <ul id="p-changes"></ul>
+
+    <div class="atelier-only">
+      <p class="micro mono">Prompt de rendu · ChatGPT / Midjourney</p>
+      <pre id="p-prompt"></pre>
+      <button id="copy-prompt" class="ghost">Copier le prompt</button>
+    </div>
+
+    </div></div>
+  </aside>
+
+  <nav id="capsule" aria-label="Navigation">
+    <div id="mode" class="seg" data-mode="before">
+      <button data-mode="before" class="active">Existant</button>
+      <button data-mode="after">Projet</button>
+    </div>
+    <div id="chapters" class="chapters"></div>
+    <button id="photo-btn" hidden aria-label="Rendu photo de cette vue" title="Rendu photo"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M8 1.75 10.6 6.2M14.1 6.6 9.4 9.1M11.9 13 7.1 12.6M3.3 12 5.5 7.6M3.6 3.6 8.6 4.5"/></svg></button>
+    <button id="credits-btn" aria-label="Crédits" aria-expanded="false" aria-controls="credits">©</button>
+  </nav>
+  <div id="scan" class="mono" hidden><span class="scan-from">Existant</span><i aria-hidden="true"></i><span class="scan-to">Projet</span></div>
+  <div id="photo-bar" class="mono" role="status" hidden>
+    <span class="pb-ring" aria-hidden="true"></span><span id="photo-status">Préparation de la scène</span>
+    <button id="photo-save" class="pb-save" disabled>Enregistrer</button>
+    <button id="photo-close" class="pb-close" aria-label="Fermer le rendu photo">Fermer</button>
+  </div>
+
+  <div id="credits" class="mono" role="dialog" aria-label="Crédits" hidden>
+    <p class="credits-head">Crédits</p>
+    <ul>
+      <li><span>Conception et maquette 3D</span><span>Jules Bockelee Morvan</span></li>
+      <li><span>Orthophoto, altimétrie, bâti</span><span>© IGN</span></li>
+      <li><span>Courts</span><span>© OpenStreetMap</span></li>
+      <li><span>Matières</span><span>Pack de textures dessiné pour le projet</span></li>
+      <li><span>Mobilier, plantes</span><span>© Poly Haven (CC0)</span></li>
+      <li><span>Scooters</span><span>« Gilera Runner » © _MC_ et « Vespa Scooter » © Marina Belov, Sketchfab, simplifiés</span></li>
+      <li><span>Raquettes</span><span>« Padel Racket » © ARTEL_3D, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> · « Wilson Tennis Racket » © shakira.clancy, Sketchfab, simplifiés</span></li>
+      <li><span>Son « Console Startup »</span><span>© vibritherabjit123 / Freesound, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, raccourci et adouci</span></li>
+      <li><span>Ambiance des courts</span><span>itsadrizzit / Freesound (CC0)</span></li>
+      <li><span>Clic</span><span>benzix2 / Freesound (CC0)</span></li>
+    </ul>
+  </div>
+
+  <button id="pairs-btn" aria-label="Avant / après : comparer les photos du site et du projet" aria-haspopup="dialog">
+    <span class="fan" aria-hidden="true"></span>
+    <span class="pairs-text"><span class="pairs-title">Avant <i>/</i> Après</span><span class="mono pairs-count"></span></span>
+  </button>
+
+  <div id="gallery" role="dialog" aria-modal="true" aria-label="Avant / après" hidden>
+    <div class="g-stage">
+      <header class="g-head">
+        <span class="mono g-index"></span>
+        <h2 class="g-title serif"></h2>
+        <button class="g-goto mono">Voir sur la maquette</button>
+        <button class="g-close mono">Fermer</button>
+      </header>
+      <div class="g-frame">
+        <img class="g-before" alt="Photo du site aujourd’hui">
+        <img class="g-after" alt="Projet">
+        <span class="badge badge-before mono">Existant</span>
+        <span class="badge badge-after mono">Projet</span>
+        <span class="g-handle" aria-hidden="true"></span>
+        <input class="g-range" type="range" min="0" max="100" value="50" step="0.1" aria-label="Comparer existant et projet">
+      </div>
+      <footer class="g-foot">
+        <button class="g-prev" aria-label="Précédent">←</button>
+        <div class="g-thumbs"></div>
+        <button class="g-next" aria-label="Suivant">→</button>
+      </footer>
+    </div>
+  </div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

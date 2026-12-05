@@ -1,0 +1,127 @@
+import * as THREE from 'three';
+
+// Intro: a wireframe of the whole site draws outward from the club house,
+// then the solid form sweeps out behind it with a glowing edge.
+export const reveal = {
+  uSolid: { value: 0 },        // radius (m) inside which surfaces are solid
+  uWire: { value: 0 },         // radius (m) inside which the wireframe is drawn
+  uCenter: { value: new THREE.Vector2() },
+  uGlow: { value: new THREE.Color(0xe3a27c) },   // soft terracotta: the leading edge, never a hot orange
+  uClay: { value: 0 },          // 0 = real materials, 1 = white architectural model ("Maquette")
+  uReal: { value: -100 },       // radius (m) inside which clay has already turned real (intro sweep)
+  uCut: { value: new THREE.Vector4(0, 0, 0, 0) }, // Existant -> Projet: x of the cut, z of its centre, strength x direction (0 = hidden), reach (m)
+};
+
+const VERT_DECL = 'varying vec3 vRevealW;\n';
+const VERT_BODY = `
+  { vec4 rw = vec4(transformed, 1.0);
+    #ifdef USE_INSTANCING
+      rw = instanceMatrix * rw;
+    #endif
+    vRevealW = (modelMatrix * rw).xyz; }
+`;
+const FRAG_DECL = 'varying vec3 vRevealW;\nuniform float uSolid;\nuniform float uWire;\nuniform vec2 uCenter;\nuniform vec3 uGlow;\nuniform float uClay;\nuniform float uReal;\nuniform vec4 uCut;\n';
+
+function inject(sh, fragCode, fragEnd, clayCode = '') {
+  Object.assign(sh.uniforms, { uSolid: reveal.uSolid, uWire: reveal.uWire, uCenter: reveal.uCenter, uGlow: reveal.uGlow, uClay: reveal.uClay, uReal: reveal.uReal, uCut: reveal.uCut });
+  if (clayCode) sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n' + clayCode);
+  sh.vertexShader = VERT_DECL + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>' + VERT_BODY);
+  sh.fragmentShader = FRAG_DECL + sh.fragmentShader
+    .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n' + fragCode)
+    .replace(/}\s*$/, fragEnd + '\n}');
+}
+
+const SOLID_FRAG = `float rd = distance(vRevealW.xz, uCenter); if (rd > uSolid) discard;`;
+const SOLID_END = `{ float rd2 = distance(vRevealW.xz, uCenter); float e = smoothstep(uSolid - 5.0, uSolid, rd2) * step(uSolid, 9000.0);
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, uGlow, e * 0.35);
+  // the Existant/Projet cut, drawn like a section on a plan: one hairline pen stroke where the
+  // plane meets every surface, and a fine dashed construction line a little ahead of it
+  if (uCut.z != 0.0) {
+    float sx = (vRevealW.x - uCut.x) * sign(uCut.z), fw = max(fwidth(vRevealW.x), 1e-4);
+    float reach = (1.0 - smoothstep(uCut.w - 6.0, uCut.w, abs(vRevealW.z - uCut.y))) * abs(uCut.z);
+    float dash = step(0.45, fract((vRevealW.y + vRevealW.z) * 2.5));
+    float lead = (1.0 - smoothstep(0.3 * fw, 1.0 * fw, abs(sx - 0.9))) * dash * reach;
+    float ink = (1.0 - smoothstep(0.35 * fw, 1.1 * fw, abs(sx))) * reach;
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.13, 0.12, 0.11), max(ink, lead * 0.4));
+  } }`;
+// Behind the line, the new club house comes in as white model first; its own colours follow a few metres behind.
+const FRESH = `if (uCut.z != 0.0) {
+  float sxf = (vRevealW.x - uCut.x) * sign(uCut.z);
+  float reachf = (1.0 - smoothstep(uCut.w - 6.0, uCut.w, abs(vRevealW.z - uCut.y))) * abs(uCut.z);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.94, 0.93, 0.9), (1.0 - smoothstep(0.0, 5.0, -sxf)) * step(sxf, 0.0) * reachf * 0.9);
+}`;
+
+export function patchSolid(material) {
+  if (material.userData.revealed) return;
+  material.userData.revealed = true;
+  const prev = material.onBeforeCompile;
+  const prevKey = material.customProgramCacheKey?.() ?? '';
+  // Maquette look: each material says how far it turns to clay (club house: not at all).
+  const { color = [0.93, 0.92, 0.89], amt = 1 } = material.userData.clay || {};
+  const v = (x) => x.toFixed(3);
+  const clay = (amt > 0 ? `diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${color.map(v).join(',')}), uClay * smoothstep(uReal - 30.0, uReal, distance(vRevealW.xz, uCenter)) * ${v(amt)});` : '')
+    + (material.userData.fresh ? FRESH : '');
+  material.onBeforeCompile = (sh, r) => { prev?.call(material, sh, r); inject(sh, SOLID_FRAG, SOLID_END, clay); };
+  material.customProgramCacheKey = () => 'reveal2|' + prevKey + '|' + (prev ? prev.toString().length : 0) + '|' + clay;
+  material.needsUpdate = true;
+}
+
+export function patchScene(root) {
+  root.traverse((o) => {
+    if (!o.material || o.userData.wire) return;
+    (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => {
+      if (m.isShaderMaterial) return;
+      patchSolid(m);
+    });
+  });
+}
+
+export const wireMaterial = (() => {
+  const m = new THREE.LineBasicMaterial({ color: 0x3b342c, transparent: true, opacity: 0.6, depthWrite: false });
+  m.onBeforeCompile = (sh) => inject(sh,
+    `float rd = distance(vRevealW.xz, uCenter); if (rd > uWire) discard;`,
+    `{ float rd2 = distance(vRevealW.xz, uCenter);
+       float head = smoothstep(uWire - 10.0, uWire, rd2);                 // bright leading edge
+       float behind = smoothstep(uSolid - 14.0, uSolid + 2.0, rd2);       // fades once solid
+       gl_FragColor.rgb = mix(gl_FragColor.rgb, uGlow * 1.4, head);
+       gl_FragColor.a *= behind * (0.55 + head); }`);
+  m.customProgramCacheKey = () => 'reveal-wire';
+  return m;
+})();
+
+// Edge-line twins for every mesh under root (children of the meshes, so they inherit transforms).
+export function addWire(root, threshold = 25) {
+  const made = [];
+  root.traverse((o) => {
+    if (!o.isMesh || o.isInstancedMesh || o.userData.wire || o.material?.transparent) return;
+    const l = new THREE.LineSegments(new THREE.EdgesGeometry(o.geometry, threshold), wireMaterial);
+    l.userData.wire = true;
+    l.raycast = () => {};
+    made.push([o, l]);
+  });
+  made.forEach(([o, l]) => o.add(l));
+  return made.map(([, l]) => l);
+}
+
+// Point-cloud survey for the intro: tiny round ink dots that draw outward, then give way to the form.
+export function revealDots(geo, size = 0.2) {
+  const m = new THREE.PointsMaterial({ color: 0x4a4038, size, sizeAttenuation: true, transparent: true, opacity: 0.9, depthWrite: false });
+  m.onBeforeCompile = (sh) => inject(sh,
+    `float rd = distance(vRevealW.xz, uCenter); if (rd > uWire) discard;`,
+    `{ float rd2 = distance(vRevealW.xz, uCenter);
+       float head = smoothstep(uWire - 18.0, uWire, rd2);
+       float behind = smoothstep(uSolid - 8.0, uSolid + 3.0, rd2);
+       gl_FragColor.rgb = mix(gl_FragColor.rgb, uGlow, head * 0.7);
+       gl_FragColor.a *= behind * (0.75 + 0.25 * head); }`);
+  m.customProgramCacheKey = () => 'reveal-dots2';
+  const p = new THREE.Points(geo, m);
+  p.userData.wire = true;
+  p.frustumCulled = false;
+  return p;
+}
+
+export function terrainWire(geo) {
+  const l = new THREE.LineSegments(new THREE.WireframeGeometry(geo), wireMaterial);
+  l.userData.wire = true;
+  return l;
+}
