@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { pbr, pbrSet, LOW_MEM } from './materials.js';
+import { pbr, pbrSet } from './materials.js';
 import { worldUV } from './geo.js';
 
 // Tennis and padel courts in 3D: surfaces with real markings, nets, fences, glass cages, lights.
@@ -58,7 +58,7 @@ function meshMat(w, h) {
 const WIND = new THREE.MeshStandardMaterial({ color: 0x23412f, roughness: 0.95, side: THREE.DoubleSide });
 
 function surfaceTexture({ W, L, outer, inner, line = '#f4f1ea', kind }) {
-  const ppm = LOW_MEM ? 24 : 48; // pixels per metre (halved on phones, for memory)
+  const ppm = 48; // pixels per metre
   const c = document.createElement('canvas');
   c.width = Math.round(W * ppm); c.height = Math.round(L * ppm);
   const x = c.getContext('2d');

@@ -11,7 +11,7 @@ import { CLUB, COLORS, HOTSPOTS, GEO, PADEL, TENNIS_SURFACE, NOT_TENNIS } from '
 import { buildTerrain } from './terrain.js';
 import { buildClubhouse, setProps } from './clubhouse.js';
 import { createUI } from './ui.js';
-import { loadPBR, GROUND, LOW_MEM, shrink } from './materials.js';
+import { loadPBR, GROUND } from './materials.js';
 import { reveal, patchScene, revealDots } from './reveal.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { HorizontalTiltShiftShader } from 'three/addons/shaders/HorizontalTiltShiftShader.js';
@@ -29,7 +29,7 @@ const $ = (s) => document.querySelector(s);
 // --- Renderer, scene, camera --------------------------------------------------
 const canvas = $('#scene');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, LOW_MEM ? 1.25 : 1.75));
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -69,7 +69,7 @@ controls.zoomSpeed = 0.8;
 // Morning sun over the sea (south-east): lights the east front and the south terraces. HDRI for fill.
 const sun = new THREE.DirectionalLight(0xfff1e4, 2.5);
 sun.castShadow = true;
-sun.shadow.mapSize.setScalar(LOW_MEM ? 1024 : 4096);
+sun.shadow.mapSize.setScalar(4096);
 sun.shadow.bias = -0.0003;
 sun.shadow.normalBias = 0.05;
 sun.shadow.intensity = 0;
@@ -102,9 +102,6 @@ async function model(name) {
     dv.setUint32(20 + jl, bl, true); dv.setUint32(24 + jl, 0x004e4942, true);
     glb.set(bin, 28 + jl);
     const root = (await gltf.parseAsync(glb.buffer, base)).scene;
-    if (LOW_MEM) root.traverse((o) => [].concat(o.material || []).forEach((m) => {
-      for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap', 'alphaMap']) if (m[k]) shrink(m[k], 256);
-    }));
     return root;
   } catch (e) { console.warn('model', name, e); return null; }
 }
@@ -115,7 +112,9 @@ const [ortho, terrain, site, buildings, hdr, , bistro, stool, plant, succulent, 
   step(json('data/site.json')),
   json('data/buildings.json'),
   // the real high-dynamic-range sky (not an 8-bit copy): bright sun glints on glass, alu and zinc; also lights the photo render
-  step(new RGBELoader().setDataType(THREE.FloatType).loadAsync('assets/hdri/lenong_2_1k.hdr').then((t) => { t.mapping = THREE.EquirectangularReflectionMapping; return t; })
+  // iPhones can't filter 32-bit float textures (no OES_texture_float_linear): there the environment map
+  // came out black and every lit surface with it. Half float is filterable everywhere and looks the same.
+  step(new RGBELoader().setDataType(renderer.extensions.has('OES_texture_float_linear') ? THREE.FloatType : THREE.HalfFloatType).loadAsync('assets/hdri/lenong_2_1k.hdr').then((t) => { t.mapping = THREE.EquirectangularReflectionMapping; return t; })
     .catch(() => new THREE.TextureLoader().loadAsync('assets/hdri/lenong_2_1k.jpg').then((t) => { t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.SRGBColorSpace; return t; })).catch(() => null)),
   step(loadPBR(renderer)),
   step(model('outdoor_table_chair_set_01')),
@@ -306,7 +305,7 @@ let tiltIn = 0;
 const readout = $('#coords');
 let lastReadout = '';
 // Keep the frame rate up: step the resolution down when frames run long, back up when there is room.
-const PR_MAX = Math.min(devicePixelRatio, LOW_MEM ? 1.25 : 1.75), PR_MIN = Math.min(PR_MAX, LOW_MEM ? 1 : 1);
+const PR_MAX = Math.min(devicePixelRatio, 1.75), PR_MIN = Math.min(PR_MAX, 1);
 let pr = PR_MAX, frameAvg = 1 / 60, prCheck = 0, prDown = 0;
 function adaptResolution(dt, now) {
   if (intro || dt > 0.25 || document.hidden) return;
@@ -450,7 +449,7 @@ addEventListener('resize', () => {
 });
 
 // --- Post: MSAA buffer, ground-contact AO, tone mapping -----------------------------
-const rt = new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: LOW_MEM ? 0 : 4 });
+const rt = new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: 4 });
 const composer = new EffectComposer(renderer, rt);
 composer.setPixelRatio(renderer.getPixelRatio());
 composer.setSize(innerWidth, innerHeight);
@@ -464,9 +463,8 @@ if (!mobile) {
   composer.addPass(gtao);
 }
 // Bloom: only what is brighter than white in the HDR buffer (sun glints on glass, alu, water) gets a soft halo.
-// (left out on phones: its chain of half-size buffers costs memory Safari doesn't have)
-const bloom = LOW_MEM ? null : new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.18, 0.5, 1.1);
-if (bloom) composer.addPass(bloom);
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.18, 0.5, 1.1);
+composer.addPass(bloom);
 // Tilt-shift: a gentle diorama blur above and below the focus band, stronger the further out we are.
 const tiltH = new ShaderPass(HorizontalTiltShiftShader), tiltV = new ShaderPass(VerticalTiltShiftShader);
 tiltH.uniforms.r.value = tiltV.uniforms.r.value = 0.52;
