@@ -57,6 +57,8 @@ body.loaded #loader > .mono { display: none; }
 #loader > #enter:hover { background: rgb(30 25 20 / .1); box-shadow: inset 0 0 0 1px rgb(30 25 20 / .22); }
 #loader > #enter[hidden] { display: none; }
 body:not(.ready) :is(#changes, #pins, #callouts) { visibility: hidden; } /* nothing placed until the visitor enters */
+#loader { z-index: 40; } /* above the still-invisible intro text, which covers the button on phones */
+body:not(.ready) :is(.chrome, #intro, #capsule, #pairs-btn) { pointer-events: none; }
 .chrome, #intro, #capsule { opacity: 0; transform: translateY(24px) scale(.98); }
 body.ready .chrome, body.ready #intro, body.ready #capsule {
   opacity: 1; transform: none;
