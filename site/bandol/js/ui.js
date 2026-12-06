@@ -305,7 +305,7 @@ export function createUI({ hotspots, onSelect, onOverview, onMode, onClose }) {
       const s = slotOf.get(i);
       f.classList.toggle('home', s === undefined);
       if (s === undefined) return;
-      const [x, y, w, r, b] = S[s % S.length], W = cw * w, H = (W * 4) / 3;
+      const [x, y, w, r, b] = S[s % S.length], W = cw * w * 0.68, H = (W * 4) / 3;
       f.style.cssText = `left:${(x * vw - W / 2).toFixed(1)}px;top:${(y * vh - H / 2).toFixed(1)}px;width:${W.toFixed(1)}px;height:${H.toFixed(1)}px;`
         + `--r:${r}deg;--b:${b}px;--i:${s};--d:${(6.5 + ((s * 1.3) % 3)).toFixed(1)}s;--ox:${((x - 0.5) * vw * 0.7).toFixed(0)}px;--oy:${((y - 0.5) * vh * 0.7).toFixed(0)}px`;
     });
