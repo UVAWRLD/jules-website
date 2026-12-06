@@ -276,8 +276,9 @@ export function createUI({ hotspots, onSelect, onOverview, onMode, onClose }) {
   const thumb = (img, side) => `assets/pairs/thumbs/${img}-${side}.jpg`;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const pairsBtn = $('#pairs-btn'), gal = $('#gallery');
-  const gFrame = $('.g-frame', gal), gRange = $('.g-range', gal), gBefore = $('.g-before', gal), gAfter = $('.g-after', gal);
-  let gi = 0, galOpen = false, lastFocus = null, sweep = 0, galTimer = 0;
+  const gFrame = $('.g-frame', gal), gCard = $('.g-card', gal), gBefore = $('.g-before', gal), gAfter = $('.g-after', gal);
+  const gSides = gal.querySelectorAll('.g-side'), gTilt = $('.g-tilt', gal);
+  let gi = 0, galOpen = false, lastFocus = null, galTimer = 0, flipTimer = 0;
 
   if (!PAIRS.length) pairsBtn.hidden = true;
   const fanPairs = [PAIRS[2], PAIRS[5], PAIRS[0]].filter(Boolean); // back left, back right, top
@@ -288,20 +289,69 @@ export function createUI({ hotspots, onSelect, onOverview, onMode, onClose }) {
   $('.g-thumbs', gal).innerHTML = PAIRS.map((p, i) =>
     `<button data-i="${i}" aria-label="${p.label}" style="background-image:url(${thumb(p.img, 'apres')})"></button>`).join('');
 
-  const setSplit = (v) => { gRange.value = v; gal.style.setProperty('--split', `${v}%`); };
-  gRange.addEventListener('input', () => { cancelAnimationFrame(sweep); gal.style.setProperty('--split', `${gRange.value}%`); });
-  function sweepIn() { // open on the site as it is, then slide the project in to the middle
-    cancelAnimationFrame(sweep);
-    if (reduced) return setSplit(50);
-    const t0 = performance.now();
-    const step = (now) => {
-      const t = Math.min(1, (now - t0) / 1100), e = 1 - Math.pow(1 - t, 4);
-      setSplit(100 - 50 * e);
-      if (t < 1) sweep = requestAnimationFrame(step);
-    };
-    setSplit(100);
-    sweep = requestAnimationFrame(step);
+  // A lenticular card: tilt it one way it's the site today, the other way the project. Between the
+  // two, the pictures come through in thin interleaved strips, like a ribbed plastic print.
+  const MAX = 22, REST = 13, FLIP = 6; // degrees: furthest tilt, where it rests, half-width of the flip
+  let ang = -REST, vel = 0, tgt = -REST, angX = 0, tgtX = 0, raf = 0, last = 0, cardDrag = null, touched = false;
+  const smooth = (x) => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
+  function paintCard() {
+    const t = smooth((ang + FLIP) / (2 * FLIP)), s = ang / MAX;
+    gCard.style.transform = `rotateY(${ang.toFixed(2)}deg) rotateX(${angX.toFixed(2)}deg)`;
+    gCard.style.setProperty('--t', t.toFixed(3));
+    gCard.style.setProperty('--s', s.toFixed(3));
+    gCard.style.setProperty('--m', (1 - Math.abs(2 * t - 1)).toFixed(3));
+    gCard.classList.toggle('at-0', t < 0.002);
+    gCard.classList.toggle('at-1', t > 0.998);
+    gTilt.style.setProperty('--s', s.toFixed(3));
+    gSides.forEach((b) => b.setAttribute('aria-pressed', String(+b.dataset.side === (t >= 0.5 ? 1 : 0))));
   }
+  function stepCard(now) {
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    const k = 180, c = 2 * Math.sqrt(k) * 0.7; // a spring with a little overshoot, like a card let go
+    vel += ((tgt - ang) * k - vel * c) * dt; ang += vel * dt;
+    angX += (tgtX - angX) * Math.min(1, dt * 10);
+    if (Math.abs(tgt - ang) < 0.02 && Math.abs(vel) < 0.02 && Math.abs(tgtX - angX) < 0.02) { ang = tgt; angX = tgtX; vel = 0; raf = 0; paintCard(); return; }
+    paintCard();
+    raf = requestAnimationFrame(stepCard);
+  }
+  function tiltTo(a, x = 0, now = false) {
+    tgt = Math.max(-MAX, Math.min(MAX, a)); tgtX = x;
+    if (now || reduced) { cancelAnimationFrame(raf); raf = 0; ang = tgt; angX = tgtX; vel = 0; paintCard(); return; }
+    if (!raf) { last = performance.now(); raf = requestAnimationFrame(stepCard); }
+  }
+  const settle = (side) => tiltTo(side ? REST : -REST);
+  const sideNow = () => (ang > 0 ? 1 : 0);
+  const hoverable = matchMedia('(hover: hover) and (pointer: fine)').matches;
+  gFrame.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' && hoverable) return;
+    touched = true; clearTimeout(flipTimer);
+    cardDrag = { x: e.clientX, a: ang, moved: false };
+    try { gFrame.setPointerCapture(e.pointerId); } catch {}
+  });
+  gFrame.addEventListener('pointermove', (e) => {
+    const r = gFrame.getBoundingClientRect();
+    if (cardDrag) {
+      const dx = e.clientX - cardDrag.x;
+      cardDrag.dx = dx;
+      if (Math.abs(dx) > 6) cardDrag.moved = true;
+      if (cardDrag.moved) tiltTo(cardDrag.a + (dx / (r.width / 2)) * MAX * 1.3);
+    } else if (e.pointerType === 'mouse' && hoverable) {
+      touched = true; clearTimeout(flipTimer);
+      const px = ((e.clientX - r.left) / r.width) * 2 - 1, py = ((e.clientY - r.top) / r.height) * 2 - 1;
+      tiltTo(Math.max(-1, Math.min(1, px * 1.15)) * MAX, -py * 5);
+    }
+  });
+  const release = () => {
+    if (!cardDrag) return;
+    const d = cardDrag; cardDrag = null;
+    if (!d.moved) return settle(1 - sideNow()); // a tap flips it
+    settle(d.dx > 24 ? 1 : d.dx < -24 ? 0 : sideNow()); // a swipe turns it the way it went
+  };
+  gFrame.addEventListener('pointerup', release);
+  gFrame.addEventListener('pointercancel', release);
+  gFrame.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse' && !cardDrag) settle(sideNow()); });
+  gSides.forEach((b) => b.addEventListener('click', () => { touched = true; clearTimeout(flipTimer); settle(+b.dataset.side); }));
+
   async function showPair(i) {
     gi = (i + PAIRS.length) % PAIRS.length;
     const p = PAIRS[gi], h = hotspots[p.k];
@@ -310,13 +360,15 @@ export function createUI({ hotspots, onSelect, onOverview, onMode, onClose }) {
     gal.querySelectorAll('.g-thumbs button').forEach((b) => b.setAttribute('aria-current', String(+b.dataset.i === gi)));
     gal.querySelector(`.g-thumbs button[data-i="${gi}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     gFrame.classList.add('loading');
-    cancelAnimationFrame(sweep); setSplit(100);
+    clearTimeout(flipTimer); touched = false;
+    tiltTo(-REST, 0, true); // open on the site as it is...
     gBefore.src = `assets/pairs/${p.img}-avant.webp`;
     gAfter.src = `assets/pairs/${p.img}-apres.webp`;
     await Promise.all([gBefore.decode(), gAfter.decode()]).catch(() => {});
     if (PAIRS[gi] !== p || !galOpen) return;
     gFrame.classList.remove('loading');
-    sweepIn();
+    if (reduced) settle(1); // ...then turn the card to the project
+    else flipTimer = setTimeout(() => { if (!touched) settle(1); }, 700);
     const n = PAIRS[(gi + 1) % PAIRS.length]; // warm the next pair
     [new Image(), new Image()].forEach((im, j) => (im.src = `assets/pairs/${n.img}-${j ? 'apres' : 'avant'}.webp`));
   }
@@ -331,7 +383,7 @@ export function createUI({ hotspots, onSelect, onOverview, onMode, onClose }) {
   }
   function closeGallery() {
     if (!galOpen) return;
-    galOpen = false; cancelAnimationFrame(sweep);
+    galOpen = false; clearTimeout(flipTimer);
     gal.classList.remove('in');
     document.body.classList.remove('gallery-open');
     galTimer = setTimeout(() => (gal.hidden = true), 200);
@@ -343,13 +395,13 @@ export function createUI({ hotspots, onSelect, onOverview, onMode, onClose }) {
   $('.g-next', gal).addEventListener('click', () => showPair(gi + 1));
   $('.g-thumbs', gal).addEventListener('click', (e) => { const b = e.target.closest('button[data-i]'); if (b) showPair(+b.dataset.i); });
   $('.g-goto', gal).addEventListener('click', () => { const p = PAIRS[gi]; closeGallery(); select(p.k, p.pi); });
-  gal.addEventListener('click', (e) => { if (e.target === gal || e.target.matches('.g-stage, .g-foot, .g-head')) closeGallery(); });
+  gal.addEventListener('click', (e) => { if (e.target === gal || e.target.matches('.g-stage, .g-foot, .g-head, .g-sides')) closeGallery(); });
 
   addEventListener('keydown', (e) => {
     if (galOpen) {
       if (e.key === 'Escape') closeGallery();
-      if (e.key === 'ArrowRight' && e.target !== gRange) showPair(gi + 1);
-      if (e.key === 'ArrowLeft' && e.target !== gRange) showPair(gi - 1);
+      if (e.key === 'ArrowRight') showPair(gi + 1);
+      if (e.key === 'ArrowLeft') showPair(gi - 1);
       if (e.key === 'Tab') { // keep focus inside the gallery
         const f = [...gal.querySelectorAll('button, input')];
         const at = f.indexOf(document.activeElement);

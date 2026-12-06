@@ -324,7 +324,7 @@ const ui = createUI({
 const v3 = new THREE.Vector3();
 const view = { x: 0, y: 0 };
 const clock = new THREE.Clock();
-let tiltIn = 0, introShadow = 0, lastSig = 0, still = 0;
+let tiltIn = 0, introShadow = 0, lastSig = 0, still = 0, galK = 0, galRest = 0;
 const lastM = new Float64Array(16), lastP = new Float64Array(16);
 const readout = $('#coords');
 let lastReadout = '';
@@ -416,6 +416,24 @@ function tick() {
     tiltV.uniforms.v.value = (2.6 * k) / innerHeight;
   }
 
+  // Avant / Après open: the scene behind the card fades to grey and goes soft, more so towards the edges.
+  {
+    const open = document.body.classList.contains('gallery-open');
+    const g = galK + ((open ? 1 : 0) - galK) * Math.min(1, dt * 6);
+    galK = Math.abs((open ? 1 : 0) - g) < 0.002 ? (open ? 1 : 0) : g;
+    galRest = open && galK === 1 ? galRest + 1 : 0;
+    renderer.getDrawingBufferSize(galSize);
+    const px = galK * 3.2 * renderer.getPixelRatio(); // px between taps at the corners
+    galPasses.forEach((p, i) => {
+      p.enabled = galK > 0;
+      const k = px * (i < 2 ? 1 : 0.5);
+      p.uniforms.dir.value.set(i % 2 ? 0 : k / galSize.x, i % 2 ? k / galSize.y : 0);
+      p.uniforms.aspect.value = galSize.x / galSize.y;
+      p.uniforms.grey.value = i === 3 ? galK : 0;
+      p.uniforms.tone.value.copy(document.body.classList.contains('clay') ? GAL_TONE.clay : GAL_TONE.real);
+    });
+  }
+
   world.water.material.userData.uTime.value = now / 1000;
 
   controls.update();
@@ -467,15 +485,17 @@ function tick() {
   // frame then, which halves the heat a phone builds up while someone reads a card.
   const me = camera.matrixWorld.elements, pe = camera.projectionMatrix.elements, ru = reveal;
   const sig = ru.uClay.value + ru.uReal.value * 3 + ru.uSolid.value * 5 + ru.uWire.value * 7 + ru.uCut.value.x * 11 + ru.uCut.value.w * 13
-    + renderer.toneMappingExposure * 17 + tiltH.uniforms.h.value * 1e4 + (tiltH.enabled ? 29 : 0);
+    + renderer.toneMappingExposure * 17 + tiltH.uniforms.h.value * 1e4 + (tiltH.enabled ? 29 : 0) + galK * 31;
   // the orbit's ease-out never quite reaches 0: moves under a tenth of a pixel count as still
   let moved = Math.abs(sig - lastSig) > 1e-4; // the diorama blur eases in forever too
   const tol = 1e-4 * camera.position.distanceTo(controls.target); // ~1/20 px of movement at that distance
   for (let i = 0; i < 16 && !moved; i++) moved = Math.abs(me[i] - lastM[i]) > (i >= 12 ? tol : 1e-4) || Math.abs(pe[i] - lastP[i]) > 1e-5;
   still = moved ? 0 : still + 1; lastSig = sig; lastM.set(me); lastP.set(pe);
   const rest = still > 30 && (still & 1) === 1 && !intro && !scan && !fly && !sweep;
-  if (!rest && still <= 30) adaptResolution(dt, now);
-  if (!photo.render() && !rest) composer.render();
+  // Behind the open Avant / Après card the blurred frame is held as it is: nothing is drawn at all.
+  const held = galRest > 3;
+  if (!rest && !held && still <= 30) adaptResolution(dt, now);
+  if (!photo.render() && !rest && !held) composer.render();
   requestAnimationFrame(tick);
 }
 
@@ -485,6 +505,7 @@ addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight);
   composer.setSize(innerWidth, innerHeight);
   photo.resize();
+  galRest = 0;
 });
 
 // --- Post: MSAA buffer, ground-contact AO, tone mapping -----------------------------
@@ -508,6 +529,27 @@ composer.addPass(bloom);
 const tiltH = new ShaderPass(HorizontalTiltShiftShader), tiltV = new ShaderPass(VerticalTiltShiftShader);
 tiltH.uniforms.r.value = tiltV.uniforms.r.value = 0.52;
 composer.addPass(tiltH); composer.addPass(tiltV);
+// Avant / Après: a soft grey backdrop. Two rounds of a separable blur whose radius grows from the
+// centre to the corners; the last pass also takes the colour out and eases the edges toward the page tone.
+const RadialSoft = {
+  uniforms: { tDiffuse: { value: null }, dir: { value: new THREE.Vector2() }, aspect: { value: 1 }, grey: { value: 0 }, tone: { value: new THREE.Color() } },
+  vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `
+    uniform sampler2D tDiffuse; uniform vec2 dir; uniform float aspect, grey; uniform vec3 tone; varying vec2 vUv;
+    void main() {
+      float e = smoothstep(0.06, 0.8, length((vUv - 0.5) * vec2(aspect, 1.0)));
+      vec2 d = dir * mix(0.15, 1.0, e);
+      vec4 sum = vec4(0.0); float ws = 0.0;
+      for (int i = -6; i <= 6; i++) { float w = exp(-float(i * i) / 18.0); sum += texture2D(tDiffuse, vUv + d * float(i)) * w; ws += w; }
+      vec4 c = sum / ws;
+      c.rgb = mix(c.rgb, vec3(dot(c.rgb, vec3(0.2126, 0.7152, 0.0722))), grey);
+      c.rgb = mix(c.rgb, tone, grey * e * 0.24);
+      gl_FragColor = c;
+    }`,
+};
+const GAL_TONE = { real: new THREE.Color(0x0d0c0b), clay: new THREE.Color(0xf4f2ee) };
+const galPasses = [0, 1, 2, 3].map(() => { const p = new ShaderPass(RadialSoft); p.enabled = false; composer.addPass(p); return p; });
+const galSize = new THREE.Vector2();
 composer.addPass(new OutputPass());
 
 // --- Rendu photo: the same view, path traced (see photo.js) ---------------------------
@@ -630,7 +672,7 @@ async function warmUp() {
     if (!o.visible && !o.isLight) { o.visible = true; shown.push(o); }
     if (o.frustumCulled) { o.frustumCulled = false; culled.push(o); }
   });
-  const passes = [tiltH, tiltV, gtao].filter(Boolean).map((p) => [p, p.enabled]);
+  const passes = [tiltH, tiltV, gtao, ...galPasses].filter(Boolean).map((p) => [p, p.enabled]);
   passes.forEach(([p]) => { p.enabled = true; });
   try { await renderer.compileAsync(scene, camera); } catch { renderer.compile(scene, camera); }
   renderer.shadowMap.needsUpdate = true;

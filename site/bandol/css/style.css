@@ -537,17 +537,19 @@ body.ready.panel-open #pairs-btn, body.ready.revealing #pairs-btn, body.ready.ga
 .pairs-count { color: var(--ink-3); font-size: 9px; line-height: 12px; }
 
 /* --- Gallery ------------------------------------------------------------------------ */
+/* The scene itself is the backdrop: main.js turns it grey and blurs it, more towards the edges. */
 #gallery {
   position: fixed; inset: 0; z-index: 30; display: grid; place-items: center;
-  background: rgb(12 10 9 / .62); backdrop-filter: blur(28px) saturate(1.1); -webkit-backdrop-filter: blur(28px) saturate(1.1);
   opacity: 0; transition: opacity .18s var(--ease-in);
-  --split: 50%;
 }
-body.clay #gallery { background: rgb(240 237 232 / .7); }
+body.gallery-open :is(#capsule, #pins, #callouts, #changes, #scan, #credits, #intro, .vignette, .chrome) {
+  opacity: 0 !important; visibility: hidden !important; pointer-events: none !important;
+  transition: opacity .18s var(--ease-in), visibility 0s .18s !important;
+}
 #gallery[hidden] { display: none; }
 #gallery.in { opacity: 1; transition: opacity .42s var(--ease-out); }
 .g-stage {
-  display: grid; grid-template-rows: auto minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr); gap: 16px; justify-items: center;
+  display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto; grid-template-columns: minmax(0, 1fr); gap: 16px; justify-items: center;
   height: 100%; width: 100%; padding: 24px; max-width: 1180px;
   transform: scale(.98); transition: transform .18s var(--ease-in);
 }
@@ -563,30 +565,42 @@ body.clay #gallery { background: rgb(240 237 232 / .7); }
 .g-goto:hover, .g-close:hover { color: var(--ink); background: rgb(255 255 255 / .06); }
 body.clay .g-goto:hover, body.clay .g-close:hover { background: rgb(0 0 0 / .05); }
 .g-goto:active, .g-close:active { transform: scale(.95); }
-.g-frame {
-  position: relative; height: 100%; aspect-ratio: 3 / 4; max-width: 100%; border-radius: 24px; overflow: hidden;
-  background: #1b1815; box-shadow: inset 0 0 0 1px var(--hair), 0 40px 80px -40px rgb(0 0 0 / .5);
-  touch-action: pan-y;
+/* The card: a lenticular print. Tilting it swaps the picture through fine vertical strips. */
+.g-frame { position: relative; height: 100%; aspect-ratio: 3 / 4; max-width: 100%; perspective: 1500px; touch-action: none; cursor: grab; }
+@media (hover: hover) and (pointer: fine) { .g-frame { cursor: default; } }
+.g-card {
+  --t: 0; --s: -.6; --m: 0;
+  position: absolute; inset: 3%; border-radius: 18px; overflow: hidden; background: #d9d4cc;
+  transform: rotateY(-13deg); will-change: transform;
+  box-shadow: calc(var(--s) * -28px) 36px 64px -28px rgb(0 0 0 / .5), calc(var(--s) * -8px) 10px 20px -10px rgb(0 0 0 / .3);
+  transition: opacity .3s var(--ease-out);
 }
-.g-frame img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: opacity .3s var(--ease-out); }
+.g-card img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: opacity .3s var(--ease-out); }
 .g-frame.loading img { opacity: 0; }
-.g-after { clip-path: inset(0 0 0 var(--split)); }
-.g-frame .badge { opacity: 1; top: 16px; }
-.g-frame .badge-before { left: 16px; }
-.g-frame .badge-after { right: 16px; }
-.g-handle {
-  position: absolute; top: 0; bottom: 0; left: var(--split); width: 0; z-index: 2; pointer-events: none;
-  border-left: 1px solid #fff; box-shadow: 0 0 12px rgb(0 0 0 / .3);
+.g-after {
+  -webkit-mask: repeating-linear-gradient(90deg, #000 0 calc(var(--t) * 6px), transparent 0 6px);
+  mask: repeating-linear-gradient(90deg, #000 0 calc(var(--t) * 6px), transparent 0 6px);
 }
-.g-handle::after {
-  content: "‹ ›"; position: absolute; top: 50%; left: 0; translate: -50% -50%;
-  width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center;
-  font: 400 16px/1 var(--sans); letter-spacing: .1em; color: #1e1c19;
-  background: rgb(255 255 255 / .88); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
-  box-shadow: 0 4px 16px -4px rgb(0 0 0 / .35); transition: scale .16s var(--ease-out);
+.g-card.at-0 .g-after { visibility: hidden; }
+.g-card.at-1 .g-after { -webkit-mask: none; mask: none; }
+/* the ribbed lens on top: fine ridges, stronger mid-flip, and a gloss band that slides with the tilt */
+.g-lens { position: absolute; inset: 0; pointer-events: none; border-radius: inherit; box-shadow: inset 0 0 0 1px rgb(255 255 255 / .28); }
+.g-lens::before, .g-lens::after { content: ""; position: absolute; inset: 0; }
+.g-lens::before {
+  background: repeating-linear-gradient(90deg, rgb(255 255 255 / .16) 0 1px, transparent 1px 3px, rgb(0 0 0 / .14) 3px 5px, transparent 5px 6px);
+  mix-blend-mode: overlay; opacity: calc(.35 + var(--m) * .65);
 }
-.g-frame:active .g-handle::after { scale: .92; }
-.g-range { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: ew-resize; margin: 0; }
+.g-lens::after {
+  background: linear-gradient(104deg, transparent calc(18% + var(--s) * 46%), rgb(255 255 255 / .26) calc(38% + var(--s) * 46%), transparent calc(58% + var(--s) * 46%));
+  mix-blend-mode: soft-light;
+}
+.g-sides { display: flex; align-items: center; gap: 8px; padding: 0 4px; border-radius: 999px; background: var(--glass); box-shadow: inset 0 0 0 1px var(--hair); }
+.g-side { padding: 8px 12px; border-radius: 999px; color: var(--ink-3); transition: color .2s, transform .16s var(--ease-out); }
+.g-side:hover { color: var(--ink-2); }
+.g-side[aria-pressed="true"] { color: var(--ink); }
+.g-side:active { transform: scale(.95); }
+.g-tilt { position: relative; width: 48px; height: 1px; background: var(--hair); }
+.g-tilt i { position: absolute; top: -2px; left: 50%; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%; background: var(--signal); translate: calc(var(--s, -.6) * 22px) 0; }
 .g-foot { display: flex; align-items: center; gap: 12px; max-width: 100%; }
 .g-prev, .g-next {
   flex: none; width: 40px; height: 40px; border-radius: 50%; color: var(--ink-2); box-shadow: inset 0 0 0 1px var(--hair);
@@ -613,7 +627,8 @@ body.clay .g-goto:hover, body.clay .g-close:hover { background: rgb(0 0 0 / .05)
   .g-stage { padding: 16px; gap: 12px; }
   .g-head { flex-wrap: wrap; gap: 8px 12px; }
   .g-title { font-size: 22px; line-height: 26px; order: 3; width: 100%; }
-  .g-frame { height: auto; width: 100%; max-height: 100%; align-self: center; border-radius: 20px; }
+  .g-frame { height: auto; width: 100%; max-height: 100%; align-self: center; }
+  .g-card { border-radius: 14px; }
   .g-prev, .g-next { display: none; }
 }
 
