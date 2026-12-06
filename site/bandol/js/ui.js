@@ -293,10 +293,10 @@ export function createUI({ hotspots, onSelect, onOverview, onMode, onClose }) {
   deck.innerHTML = PAIRS.map((p, i) => `<button class="g-fly" data-i="${i}" aria-label="${p.label}"><span class="g-bob"><span class="g-blur"><span class="g-mini"><img src="${thumb(p.img, 'apres')}" alt="" decoding="async"></span></span></span></button>`).join('');
   const flies = [...deck.children];
   const slotOf = new Map(); // pair -> slot; the pair in the card has none
-  // slot: centre x and y (share of the screen), width (share of the card), turn (deg), depth blur (px)
+  // slot: centre x and y (share of the screen), width (share of the card), turn (deg), blur (px), depth (0 far … 1 near)
   const SLOTS = {
-    wide: [[0.14, 0.31, 0.4, -9, 1.5], [0.2, 0.77, 0.48, 6, 0], [0.85, 0.28, 0.36, 10, 1], [0.8, 0.75, 0.46, -6, 0], [0.02, 0.56, 0.62, 5, 7], [0.985, 0.52, 0.66, -8, 7]],
-    tall: [[0.2, 0.2, 0.3, -9, 1], [0.8, 0.185, 0.26, 8, 2], [0.18, 0.86, 0.32, 7, 0], [0.82, 0.87, 0.34, -6, 1], [-0.02, 0.5, 0.42, 4, 6], [1.02, 0.56, 0.44, -7, 6]],
+    wide: [[0.15, 0.3, 0.3, -9, 2.5, 0.2], [0.21, 0.78, 0.5, 6, 0, 0.55], [0.86, 0.24, 0.22, 10, 3, 0.05], [0.8, 0.76, 0.42, -6, 0, 0.5], [0.03, 0.55, 0.78, 5, 8, 1], [0.98, 0.5, 0.66, -8, 6, 0.9]],
+    tall: [[0.27, 0.2, 0.32, -9, 0.5, 0.45], [0.8, 0.155, 0.17, 8, 2.5, 0.05], [0.17, 0.86, 0.42, 7, 0, 0.6], [0.83, 0.88, 0.2, -6, 2, 0.15], [-0.03, 0.62, 0.62, 4, 8, 1], [1.05, 0.3, 0.52, -7, 6, 0.85]],
   };
   function layoutDeck() {
     const vw = innerWidth, vh = innerHeight, S = vw / vh < 0.9 ? SLOTS.tall : SLOTS.wide;
@@ -305,9 +305,9 @@ export function createUI({ hotspots, onSelect, onOverview, onMode, onClose }) {
       const s = slotOf.get(i);
       f.classList.toggle('home', s === undefined);
       if (s === undefined) return;
-      const [x, y, w, r, b] = S[s % S.length], W = cw * w * 0.68, H = (W * 4) / 3;
+      const [x, y, w, r, b, z] = S[s % S.length], W = cw * w * 0.68, H = (W * 4) / 3;
       f.style.cssText = `left:${(x * vw - W / 2).toFixed(1)}px;top:${(y * vh - H / 2).toFixed(1)}px;width:${W.toFixed(1)}px;height:${H.toFixed(1)}px;`
-        + `--r:${r}deg;--b:${b}px;--i:${s};--d:${(6.5 + ((s * 1.3) % 3)).toFixed(1)}s;--ox:${((x - 0.5) * vw * 0.7).toFixed(0)}px;--oy:${((y - 0.5) * vh * 0.7).toFixed(0)}px`;
+        + `z-index:${z > 0.8 ? 2 : 0};--z:${z};--r:${r}deg;--b:${b}px;--i:${s};--d:${(9.5 - z * 3.5 + ((s * 1.3) % 1.5)).toFixed(1)}s;--ox:${((x - 0.5) * vw * 0.7).toFixed(0)}px;--oy:${((y - 0.5) * vh * 0.7).toFixed(0)}px`;
     });
   }
   addEventListener('resize', () => { if (galOpen) layoutDeck(); });
