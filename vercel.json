@@ -97,5 +97,12 @@
         }
       ]
     }
+  ],
+  "redirects": [
+    {
+      "source": "/bandol",
+      "destination": "/bandol/",
+      "permanent": true
+    }
   ]
 }
