@@ -286,8 +286,53 @@ export function createUI({ hotspots, onSelect, onOverview, onMode, onClose }) {
     ? `<span class="fan-card" style="background-image:url(${thumb(p.img, 'apres')})"></span>`
     : `<span class="fan-card" style="background-image:url(${thumb(p.img, 'avant')})"><span class="after" style="background-image:url(${thumb(p.img, 'apres')})"></span><span class="seam"></span></span>`).join('');
   $('.pairs-count', pairsBtn).textContent = `${String(PAIRS.length).padStart(2, '0')} vues du site`;
-  $('.g-thumbs', gal).innerHTML = PAIRS.map((p, i) =>
-    `<button data-i="${i}" aria-label="${p.label}" style="background-image:url(${thumb(p.img, 'apres')})"></button>`).join('');
+
+  // The other pairs float around the card at different depths, the nearest large and out of focus.
+  // Pick one and it comes into the centre while the card that was there drifts out to its place.
+  const deck = $('.g-deck', gal);
+  deck.innerHTML = PAIRS.map((p, i) => `<button class="g-fly" data-i="${i}" aria-label="${p.label}"><span class="g-bob"><span class="g-blur"><span class="g-mini"><img src="${thumb(p.img, 'apres')}" alt="" decoding="async"></span></span></span></button>`).join('');
+  const flies = [...deck.children];
+  const slotOf = new Map(); // pair -> slot; the pair in the card has none
+  // slot: centre x and y (share of the screen), width (share of the card), turn (deg), depth blur (px)
+  const SLOTS = {
+    wide: [[0.14, 0.31, 0.4, -9, 1.5], [0.2, 0.77, 0.48, 6, 0], [0.85, 0.28, 0.36, 10, 1], [0.8, 0.75, 0.46, -6, 0], [0.02, 0.56, 0.62, 5, 7], [0.985, 0.52, 0.66, -8, 7]],
+    tall: [[0.2, 0.2, 0.3, -9, 1], [0.8, 0.185, 0.26, 8, 2], [0.18, 0.86, 0.32, 7, 0], [0.82, 0.87, 0.34, -6, 1], [-0.02, 0.5, 0.42, 4, 6], [1.02, 0.56, 0.44, -7, 6]],
+  };
+  function layoutDeck() {
+    const vw = innerWidth, vh = innerHeight, S = vw / vh < 0.9 ? SLOTS.tall : SLOTS.wide;
+    const cw = gFrame.getBoundingClientRect().width * 0.94 || vw * 0.4;
+    flies.forEach((f, i) => {
+      const s = slotOf.get(i);
+      f.classList.toggle('home', s === undefined);
+      if (s === undefined) return;
+      const [x, y, w, r, b] = S[s % S.length], W = cw * w, H = (W * 4) / 3;
+      f.style.cssText = `left:${(x * vw - W / 2).toFixed(1)}px;top:${(y * vh - H / 2).toFixed(1)}px;width:${W.toFixed(1)}px;height:${H.toFixed(1)}px;`
+        + `--r:${r}deg;--b:${b}px;--i:${s};--d:${(6.5 + ((s * 1.3) % 3)).toFixed(1)}s;--ox:${((x - 0.5) * vw * 0.7).toFixed(0)}px;--oy:${((y - 0.5) * vh * 0.7).toFixed(0)}px`;
+    });
+  }
+  addEventListener('resize', () => { if (galOpen) layoutDeck(); });
+  const EASE = 'cubic-bezier(.22, 1, .36, 1)';
+  const fromTo = (a, b, r = 0) => `translate(${(a.x + a.width / 2 - b.x - b.width / 2).toFixed(1)}px, ${(a.y + a.height / 2 - b.y - b.height / 2).toFixed(1)}px) scale(${(a.width / b.width).toFixed(4)}) rotate(${r}deg)`;
+  function bring(j) {
+    j = (j + PAIRS.length) % PAIRS.length;
+    if (!galOpen || j === gi) return;
+    const i = gi, f = flies[j], back = flies[i];
+    const from = $('.g-mini', f).getBoundingClientRect(), fr = gFrame.getBoundingClientRect();
+    const card = { x: fr.x + fr.width * 0.03, y: fr.y + fr.height * 0.03, width: fr.width * 0.94, height: fr.height * 0.94 };
+    const slot = slotOf.get(j), r = parseFloat(f.style.getPropertyValue('--r')) || 0, b = parseFloat(f.style.getPropertyValue('--b')) || 0;
+    slotOf.delete(j); slotOf.set(i, slot);
+    layoutDeck();
+    showPair(j, true);
+    if (reduced) return;
+    // the picked card flies in from where it floated...
+    gFrame.animate([{ transform: fromTo(from, card, r) }, { transform: 'none' }], { duration: 780, easing: EASE });
+    gCard.animate([{ filter: `blur(${b}px)` }, { filter: 'blur(0px)' }], { duration: 500, easing: EASE });
+    // ...and the one that was in the card goes out to the spot it left
+    const to = back.getBoundingClientRect();
+    back.animate([{ transform: fromTo(card, to), opacity: 1 }, { transform: 'none', opacity: 1 }], { duration: 860, easing: EASE });
+    $('.g-blur', back).animate([{ filter: 'blur(0px)' }, { filter: `blur(${b}px)` }], { duration: 860, easing: EASE });
+  }
+  deck.addEventListener('click', (e) => { const f = e.target.closest('.g-fly'); if (f) bring(+f.dataset.i); });
 
   // A lenticular card: tilt it one way it's the site today, the other way the project. Between the
   // two, the pictures come through in thin interleaved strips, like a ribbed plastic print.
@@ -352,23 +397,25 @@ export function createUI({ hotspots, onSelect, onOverview, onMode, onClose }) {
   gFrame.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse' && !cardDrag) settle(sideNow()); });
   gSides.forEach((b) => b.addEventListener('click', () => { touched = true; clearTimeout(flipTimer); settle(+b.dataset.side); }));
 
-  async function showPair(i) {
+  async function showPair(i, fromDeck = false) {
     gi = (i + PAIRS.length) % PAIRS.length;
     const p = PAIRS[gi], h = hotspots[p.k];
     $('.g-index', gal).textContent = `${String(gi + 1).padStart(2, '0')} / ${String(PAIRS.length).padStart(2, '0')}`;
     $('.g-title', gal).innerHTML = `${p.label} <span>· ${h.n} ${h.title}</span>`;
-    gal.querySelectorAll('.g-thumbs button').forEach((b) => b.setAttribute('aria-current', String(+b.dataset.i === gi)));
-    gal.querySelector(`.g-thumbs button[data-i="${gi}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    gFrame.classList.add('loading');
     clearTimeout(flipTimer); touched = false;
-    tiltTo(-REST, 0, true); // open on the site as it is...
-    gBefore.src = `assets/pairs/${p.img}-avant.webp`;
-    gAfter.src = `assets/pairs/${p.img}-apres.webp`;
-    await Promise.all([gBefore.decode(), gAfter.decode()]).catch(() => {});
+    // A card brought in from the deck arrives on the project side, as it floated. On opening, the
+    // card shows the site as it is, then turns to the project.
+    tiltTo(fromDeck ? REST : -REST, 0, true);
+    // the small pictures first (already loaded for the deck), then the full ones once decoded
+    gBefore.src = thumb(p.img, 'avant'); gAfter.src = thumb(p.img, 'apres');
+    const full = ['avant', 'apres'].map((side) => { const im = new Image(); im.src = `assets/pairs/${p.img}-${side}.webp`; return im; });
+    if (!fromDeck) {
+      if (reduced) settle(1);
+      else flipTimer = setTimeout(() => { if (!touched) settle(1); }, 900);
+    }
+    await Promise.all(full.map((im) => im.decode())).catch(() => {});
     if (PAIRS[gi] !== p || !galOpen) return;
-    gFrame.classList.remove('loading');
-    if (reduced) settle(1); // ...then turn the card to the project
-    else flipTimer = setTimeout(() => { if (!touched) settle(1); }, 700);
+    gBefore.src = full[0].src; gAfter.src = full[1].src;
     const n = PAIRS[(gi + 1) % PAIRS.length]; // warm the next pair
     [new Image(), new Image()].forEach((im, j) => (im.src = `assets/pairs/${n.img}-${j ? 'apres' : 'avant'}.webp`));
   }
@@ -376,7 +423,12 @@ export function createUI({ hotspots, onSelect, onOverview, onMode, onClose }) {
     lastFocus = document.activeElement; galOpen = true;
     setCredits(false);
     clearTimeout(galTimer);
-    gal.hidden = false; void gal.offsetWidth; gal.classList.add('in');
+    gal.hidden = false;
+    slotOf.clear();
+    let n = 0;
+    PAIRS.forEach((_, k) => { if (k !== i) slotOf.set(k, n++); });
+    layoutDeck();
+    void gal.offsetWidth; gal.classList.add('in');
     document.body.classList.add('gallery-open');
     showPair(i);
     $('.g-close', gal).focus({ preventScroll: true });
@@ -391,19 +443,18 @@ export function createUI({ hotspots, onSelect, onOverview, onMode, onClose }) {
   }
   pairsBtn.addEventListener('click', () => openGallery(0));
   $('.g-close', gal).addEventListener('click', closeGallery);
-  $('.g-prev', gal).addEventListener('click', () => showPair(gi - 1));
-  $('.g-next', gal).addEventListener('click', () => showPair(gi + 1));
-  $('.g-thumbs', gal).addEventListener('click', (e) => { const b = e.target.closest('button[data-i]'); if (b) showPair(+b.dataset.i); });
+  $('.g-prev', gal).addEventListener('click', () => bring(gi - 1));
+  $('.g-next', gal).addEventListener('click', () => bring(gi + 1));
   $('.g-goto', gal).addEventListener('click', () => { const p = PAIRS[gi]; closeGallery(); select(p.k, p.pi); });
-  gal.addEventListener('click', (e) => { if (e.target === gal || e.target.matches('.g-stage, .g-foot, .g-head, .g-sides')) closeGallery(); });
+  gal.addEventListener('click', (e) => { if (e.target === gal || e.target.matches('.g-deck, .g-stage, .g-foot, .g-head, .g-sides')) closeGallery(); });
 
   addEventListener('keydown', (e) => {
     if (galOpen) {
       if (e.key === 'Escape') closeGallery();
-      if (e.key === 'ArrowRight') showPair(gi + 1);
-      if (e.key === 'ArrowLeft') showPair(gi - 1);
+      if (e.key === 'ArrowRight') bring(gi + 1);
+      if (e.key === 'ArrowLeft') bring(gi - 1);
       if (e.key === 'Tab') { // keep focus inside the gallery
-        const f = [...gal.querySelectorAll('button, input')];
+        const f = [...gal.querySelectorAll('button, input')].filter((b) => !b.classList.contains('home'));
         const at = f.indexOf(document.activeElement);
         if (e.shiftKey ? at <= 0 : at === f.length - 1) { e.preventDefault(); f[e.shiftKey ? f.length - 1 : 0].focus(); }
       }

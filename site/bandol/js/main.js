@@ -543,7 +543,7 @@ const RadialSoft = {
       for (int i = -6; i <= 6; i++) { float w = exp(-float(i * i) / 18.0); sum += texture2D(tDiffuse, vUv + d * float(i)) * w; ws += w; }
       vec4 c = sum / ws;
       c.rgb = mix(c.rgb, vec3(dot(c.rgb, vec3(0.2126, 0.7152, 0.0722))), grey);
-      c.rgb = mix(c.rgb, tone, grey * e * 0.24);
+      c.rgb = mix(c.rgb, tone, grey * max(e * 0.24, smoothstep(0.8, 1.0, vUv.y) * 0.55)); // and behind the title
       gl_FragColor = c;
     }`,
 };
