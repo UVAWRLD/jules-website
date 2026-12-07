@@ -1,8 +1,10 @@
 // A 3D phone on a Projects card (the Bandol card): a titanium phone, built here from simple
 // shapes (no model file to load or license), with the project's looping screen recording
-// playing on its screen. It sways gently on its own; drag it to turn it round and see the back,
-// and it settles back when let go. three.js is only fetched when the card nears the screen
-// (src/projects.js), and the phone only draws while it is on screen.
+// playing on its screen. It sways gently on its own; drag it to turn it (never so far
+// that its back shows) and it settles back when let go. Its first frame is on the screen until
+// the recording plays, so it shows even where video will not autoplay (Low Power Mode).
+// three.js is only fetched when the card nears the screen (src/projects.js), and the phone only
+// draws while it is on screen.
 //
 //   mountPhone(fig)   fig: the card's <figure class="pj-phone"> with its <video> and poster <img>
 
@@ -35,7 +37,7 @@ function slab(w, h, r, depth, bevel) {
   return g;
 }
 
-function buildPhone(video) {
+function buildPhone(video, poster) {
   const phone = new THREE.Group();
   const titanium = new THREE.MeshPhysicalMaterial({ color: 0xb8b2a7, metalness: 1, roughness: 0.3, clearcoat: 0.3, clearcoatRoughness: 0.4 });
   const backGlass = new THREE.MeshPhysicalMaterial({ color: 0xc9c3b8, metalness: 0, roughness: 0.55, clearcoat: 0.6, clearcoatRoughness: 0.5 });
@@ -45,10 +47,16 @@ function buildPhone(video) {
   const front = new THREE.Mesh(plate(W - 0.014, H - 0.014, R - 0.007), black);
   front.position.z = D / 2 + 0.0004; phone.add(front);
 
-  // the screen: the recording as light, under glass that still catches the room
-  const tex = new THREE.VideoTexture(video);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  const screen = new THREE.Mesh(plate(SCR_W, SCR_H, SCR_R), new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xffffff, emissiveMap: tex, roughness: 0.06, metalness: 0 }));
+  // the screen: the recording as light, under glass that still catches the room. Its first frame
+  // stands in until the recording has a frame of its own to show
+  const lit = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0x000000, roughness: 0.06, metalness: 0 });
+  const show = (tex) => { tex.colorSpace = THREE.SRGBColorSpace; lit.emissiveMap = tex; lit.emissive.set(0xffffff); lit.needsUpdate = true; };
+  let playing = false;
+  if (poster) new THREE.TextureLoader().load(poster, (t) => { if (!playing) show(t); });
+  const toVideo = () => { if (playing) return; playing = true; show(new THREE.VideoTexture(video)); };
+  // (a VideoTexture only takes frames while the video plays, so it waits for that)
+  if (!video.paused && video.readyState >= 3) toVideo(); else video.addEventListener("playing", toVideo, { once: true });
+  const screen = new THREE.Mesh(plate(SCR_W, SCR_H, SCR_R), lit);
   screen.position.z = D / 2 + 0.0008; phone.add(screen);
   const island = new THREE.Mesh(plate(SCR_W * 0.32, SCR_W * 0.094, SCR_W * 0.047), black);
   island.position.set(0, SCR_H / 2 - SCR_W * 0.028 - SCR_W * 0.047, D / 2 + 0.0012); phone.add(island);
@@ -79,6 +87,7 @@ function buildPhone(video) {
     b.scale.set(0.55, 1, 1); b.position.set(x, y, 0); phone.add(b);
   };
   btn(0.05, -W / 2 - 0.002, 0.42); btn(0.1, -W / 2 - 0.002, 0.27); btn(0.1, -W / 2 - 0.002, 0.12); btn(0.15, W / 2 + 0.002, 0.2);
+  phone.userData.lit = lit;
   return phone;
 }
 
@@ -99,7 +108,7 @@ export function mountPhone(fig) {
   const camera = new THREE.PerspectiveCamera(22, 1, 0.1, 50);
   camera.position.set(0, 0, 4.9);
 
-  const phone = buildPhone(video), turn = new THREE.Group();
+  const phone = buildPhone(video, fig.querySelector("img")?.getAttribute("src")), turn = new THREE.Group();
   turn.add(phone); scene.add(turn);
 
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -166,14 +175,21 @@ export function mountPhone(fig) {
     }
     turn.rotation.set(pitch, yaw, 0);
     phone.position.y = reduced ? 0 : 0.02 * Math.sin(t * 0.8);
-    renderer.render(scene, camera);
+    try { renderer.render(scene, camera); } catch { fail(); return; }
+    if (!fig.classList.contains("live") && phone.userData.lit.emissiveMap && !renderer.getContext().isContextLost()) fig.classList.add("live");   // drawn: the poster can go
   }
+  // if the 3D cannot draw, the flat poster comes back
+  function fail() { stop(); fig.classList.remove("live"); }
+  canvas.addEventListener("webglcontextlost", fail);
   const start = () => { if (on) return; on = true; last = performance.now(); video.play().catch(() => {}); raf = requestAnimationFrame(frame); };
   const stop = () => { on = false; cancelAnimationFrame(raf); video.pause(); };
   new IntersectionObserver(([e]) => (e.isIntersecting && !document.hidden ? start() : stop()), { rootMargin: "120px" }).observe(fig);
   document.addEventListener("visibilitychange", () => { if (document.hidden) stop(); else if (fig.getBoundingClientRect().bottom > 0 && fig.getBoundingClientRect().top < innerHeight) start(); });
 
-  const ready = () => fig.classList.add("live");
-  if (video.readyState >= 2) ready(); else video.addEventListener("loadeddata", ready, { once: true });
-  video.play().catch(() => {});
+  // where video will not start by itself, the first touch on the page starts it
+  video.play().catch(() => {
+    const go = () => { if (on) video.play().catch(() => {}); };
+    addEventListener("pointerdown", go, { once: true, capture: true });
+    addEventListener("touchend", go, { once: true, capture: true });
+  });
 }
