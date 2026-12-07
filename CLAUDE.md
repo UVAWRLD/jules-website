@@ -553,6 +553,11 @@ bar has Projects first, but the site keeps Timeline first, as Jules asked).
   screenshots of /bandol with no browser frame (a Safari bar was tried; Jules wanted it gone), the
   main one the opening view seen from over the sea, as Jules picked it, and the loop is the site on a phone in Projet
   view (Réel, Maquette, Réel), both captured frame by frame in WebKit.
+  **Script versions**: `projects.html` loads `src/projects.js?v=…` and that loads `phone3d.js?v=…`
+  (8 hex of each file's MD5). An iPhone kept running a stale `projects.js` after the phone went live
+  (the new cards, laid out by the old code, with no phone), so **change the `v` whenever either file
+  changes**: phone3d.js's in projects.js first, then projects.js's in projects.html. The phone also
+  shows in 3D with its first frame on the screen where video will not autoplay (Low Power Mode).
 - **The filter menu stays on top**: a card is `isolation: isolate`, so its prints' z-index (up to
   20) stays inside it, and the controls bar is `z-index: 20`. Before, the prints of the first card
   covered the Add Filter menu (a family member could not read the options).

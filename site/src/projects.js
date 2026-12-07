@@ -195,7 +195,7 @@ export async function createProjectControls() {
       if (!e.isIntersecting) return;
       io.disconnect();
       fig.querySelector("video").preload = "auto";
-      import("./phone3d.js").then(m => m.mountPhone(fig)).catch(() => {});
+      import("./phone3d.js?v=2075c7d7").then(m => m.mountPhone(fig)).catch(() => {});
     }, { rootMargin: "600px" });
     io.observe(fig);
   }
