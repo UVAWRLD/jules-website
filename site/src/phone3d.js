@@ -53,9 +53,18 @@ function buildPhone(video, poster) {
   const show = (tex) => { tex.colorSpace = THREE.SRGBColorSpace; lit.emissiveMap = tex; lit.emissive.set(0xffffff); lit.needsUpdate = true; };
   let playing = false;
   if (poster) new THREE.TextureLoader().load(poster, (t) => { if (!playing) show(t); });
-  const toVideo = () => { if (playing) return; playing = true; show(new THREE.VideoTexture(video)); };
-  // (a VideoTexture only takes frames while the video plays, so it waits for that)
-  if (!video.paused && video.readyState >= 3) toVideo(); else video.addEventListener("playing", toVideo, { once: true });
+  const toVideo = () => {
+    if (playing) return; playing = true;
+    const vt = new THREE.VideoTexture(video); vt.needsUpdate = true; show(vt);
+  };
+  // the recording takes over only once it has drawn a frame: "playing" can come well before the
+  // first frame on a phone's network, and until then a VideoTexture is black
+  const firstFrame = () => {
+    if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(toVideo);
+    const tick = () => { if (video.currentTime > 0.05) { video.removeEventListener("timeupdate", tick); toVideo(); } };
+    video.addEventListener("timeupdate", tick);
+  };
+  if (!video.paused && video.readyState >= 3) firstFrame(); else video.addEventListener("playing", firstFrame, { once: true });
   const screen = new THREE.Mesh(plate(SCR_W, SCR_H, SCR_R), lit);
   screen.position.z = D / 2 + 0.0008; phone.add(screen);
   const island = new THREE.Mesh(plate(SCR_W * 0.32, SCR_W * 0.094, SCR_W * 0.047), black);
