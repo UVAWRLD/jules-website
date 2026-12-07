@@ -8,7 +8,7 @@ Jules has seen good ideas get lost in the handover more often than anywhere else
 
 - [Home](https://www.julesbockelee.com/): who Jules is, in a few lines
 - [Timeline](https://www.julesbockelee.com/timeline): experience, education, certificates, skills, languages, volunteering
-- [Projects](https://www.julesbockelee.com/projects): 34 selected projects in strategy, UX/UI, product and graphic design
+- [Projects](https://www.julesbockelee.com/projects): 35 selected projects in strategy, UX/UI, product and graphic design
 - [Bookshelf](https://www.julesbockelee.com/bookshelf): the books Jules has read and is reading
 - [Thoughts](https://www.julesbockelee.com/thoughts): essays by Jules, also on X and Substack
 - [Everything in full](https://www.julesbockelee.com/llms-full.txt): every project, Timeline entry and book as plain text
@@ -33,6 +33,7 @@ Jules has seen good ideas get lost in the handover more often than anywhere else
 ## Selected projects
 
 - Vybe Together (2020-2024): Making plans feel spontaneous again
+- TC Bandol Padel Horizon (2026): A club house renovation you can walk around
 - Cape (2024): Building a resort's identity from its market
 - Eureka: Academic research is hard to break into.
 - Mondadori Estate (2024): Selling a Puglian estate to hotel groups

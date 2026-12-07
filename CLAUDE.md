@@ -539,6 +539,20 @@ bar has Projects first, but the site keeps Timeline first, as Jules asked).
   middle of the group (16 for the outer ones) and turns a touch further; **a click (or tap) on the
   pictures fans them right out**, over the card's edges, and a second click, or a click anywhere
   else, brings them back.
+- **A card can carry a 3D phone** (2026-12-06, the Bandol card, TC Bandol Padel Horizon): when
+  the database gives a project `phone` (a looping screen recording and its first frame), the export
+  copies them as `phone.mp4` and `phone.jpg` and the card gets a `.pj-phone` in front of the inner
+  bottom corner of its prints (`arrange()` keeps that spot free for it). `src/phone3d.js` builds the
+  phone from simple shapes (titanium frame, screen, island, the camera plateau on the back; no model
+  file) and plays the recording on its screen. It sways a little; dragging it turns it (a flick
+  keeps it turning), and it settles back 1.8s after. It turns 63 degrees either way and no further, so
+  its back never shows (Jules); a drag past that gives a little and springs back. A drag is not a click, so it does not fan
+  the prints. three.js (0.171, the same as /bandol, through the importmap in `projects.html`) and
+  the module load only when the card is within 600px of the screen; it draws only while on screen.
+  Until it is drawn, the first frame stands in as a flat phone. The Bandol prints are desktop
+  screenshots of /bandol with no browser frame (a Safari bar was tried; Jules wanted it gone), the
+  main one the opening view seen from over the sea, as Jules picked it, and the loop is the site on a phone in Projet
+  view (Réel, Maquette, Réel), both captured frame by frame in WebKit.
 - **The filter menu stays on top**: a card is `isolation: isolate`, so its prints' z-index (up to
   20) stays inside it, and the controls bar is `z-index: 20`. Before, the prints of the first card
   covered the Add Filter menu (a family member could not read the options).

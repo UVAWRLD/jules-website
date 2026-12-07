@@ -83,11 +83,18 @@ function arrange(p) {
     (w, h) => ({ x: -w * (0.25 + R() * 0.2), y: mh - h * (0.12 + R() * 0.12), z: 3, r: turn(-1), far: 1 }),
     (w, h) => ({ x: mw - w * (0.42 + R() * 0.12), y: mh * 0.12 - h * (0.2 + R() * 0.1), z: 8, r: turn(-1), far: 1 }),
   ];
-  const order = pr.length === 2 ? [1] : [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+  // a card with a phone (p.phone: a screen recording) keeps the inner bottom corner for it
+  const order = pr.length === 2 ? [1] : p.phone ? [0, 1, 3, 4, 5, 6, 7, 8, 9] : [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
   pr.slice(1, 10).forEach((_, n) => {
     const [w, h] = small(n + 1), f = n >= 6 ? 0.72 : n >= 3 ? 0.8 : 1;   // the further ones a little smaller
     out.push({ i: n + 1, w: w * f, h: h * f, ...spots[order[n] ?? n](w * f, h * f) });
   });
+  // the 3D phone stands in front of the inner bottom corner, taller than the main print; its box
+  // is wider than the phone so it can turn inside it
+  if (p.phone) {
+    const h = mh * 1.42, w = h * 0.66;
+    out.push({ i: "phone", x: mw - w * 0.5, y: mh - h * 0.72, w, h, r: 0, z: 9 });
+  }
   const pad = 8;                                         // room for the turns and shadows
   const x0 = Math.min(...out.map(o => o.x)) - pad, y0 = Math.min(...out.map(o => o.y)) - pad;
   const x1 = Math.max(...out.map(o => o.x + o.w)) + pad, y1 = Math.max(...out.map(o => o.y + o.h)) + pad;
@@ -102,7 +109,9 @@ const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "
 
 function card(p, i) {
   const tags = [DISCIPLINE[(p.discipline || "").toLowerCase()] || p.discipline, p.context].filter(Boolean);
-  const imgs = p.prints.map((pt, n) => `<figure class="pj-layer" data-n="${n}"><img src="${pt.src}" width="${pt.w}" height="${pt.h}" alt="" loading="lazy" decoding="async"></figure>`).join("");
+  const imgs = p.prints.map((pt, n) => `<figure class="pj-layer" data-n="${n}"><img src="${pt.src}" width="${pt.w}" height="${pt.h}" alt="" loading="lazy" decoding="async"></figure>`).join("")
+    + (p.phone ? `<figure class="pj-phone" data-n="phone"><img src="${p.phone.poster}" alt="" loading="lazy" decoding="async">`
+      + `<video src="${p.phone.video}" muted loop playsinline preload="none" crossorigin="anonymous"></video><canvas></canvas></figure>` : "");
   return `<article class="pj-card${i % 2 ? " flip" : ""}" data-slug="${esc(p.slug)}" data-rank="${p.rank}" data-year="${p.yearSort ?? ""}" data-tags="${esc(tags.join("|"))}" data-long="${(p.description || "").length > 380 ? 1 : 0}">
     <div class="pj-meta">
       <ul class="pj-tags">${tags.map(t => `<li>${esc(t)}</li>`).join("")}</ul>
@@ -180,6 +189,16 @@ export async function createProjectControls() {
   new ResizeObserver(() => { if (list.clientWidth !== lastW) { lastW = list.clientWidth; layout(); } }).observe(list);
   ditherPrints(list, cards);
   moreShade(list);
+  // the 3D phone (src/phone3d.js, and three.js with it) loads only when its card nears the screen
+  for (const fig of list.querySelectorAll(".pj-phone")) {
+    const io = new IntersectionObserver(([e]) => {
+      if (!e.isIntersecting) return;
+      io.disconnect();
+      fig.querySelector("video").preload = "auto";
+      import("./phone3d.js").then(m => m.mountPhone(fig)).catch(() => {});
+    }, { rootMargin: "600px" });
+    io.observe(fig);
+  }
   const search = document.getElementById("pjSearch"), input = search.querySelector("input");
   const sortBtn = document.getElementById("pjSort"), sortLabel = sortBtn.querySelector(".label");
   const add = document.getElementById("pjAdd"), menu = document.getElementById("pjMenu");

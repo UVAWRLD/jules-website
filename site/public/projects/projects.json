@@ -52,8 +52,52 @@
    ]
   },
   {
-   "slug": "cape",
+   "slug": "tc-bandol",
    "rank": 2,
+   "tier": "Featured",
+   "title": "TC Bandol Padel Horizon",
+   "headline": "A club house renovation you can walk around",
+   "description": "A renovation of the tennis and padel club near my home town in Bandol, done for fun. Instead of a deck, it is a website: the whole headland in 3D, the club house as it is today and as it could be, in real materials or as a white model, with every change shown before and after.",
+   "contribution": "Concept, renovation design, 3D, web",
+   "discipline": "3D & motion",
+   "context": "Independent",
+   "year": "2026",
+   "yearSort": 2026,
+   "prints": [
+    {
+     "src": "public/projects/tc-bandol/1.jpg?v=7e59916f",
+     "w": 840,
+     "h": 511
+    },
+    {
+     "src": "public/projects/tc-bandol/2.jpg?v=000e3f0d",
+     "w": 400,
+     "h": 243
+    },
+    {
+     "src": "public/projects/tc-bandol/3.jpg?v=b9109b03",
+     "w": 400,
+     "h": 243
+    },
+    {
+     "src": "public/projects/tc-bandol/4.jpg?v=c24f4897",
+     "w": 400,
+     "h": 243
+    },
+    {
+     "src": "public/projects/tc-bandol/5.jpg?v=4cdab04e",
+     "w": 400,
+     "h": 243
+    }
+   ],
+   "phone": {
+    "video": "public/projects/tc-bandol/phone.mp4?v=2f3b2db6",
+    "poster": "public/projects/tc-bandol/phone.jpg?v=e4f6556b"
+   }
+  },
+  {
+   "slug": "cape",
+   "rank": 3,
    "tier": "Featured",
    "title": "Cape",
    "headline": "Building a resort's identity from its market",
@@ -118,7 +162,7 @@
   },
   {
    "slug": "eureka",
-   "rank": 3,
+   "rank": 4,
    "tier": "Featured",
    "title": "Eureka",
    "headline": null,
@@ -168,7 +212,7 @@
   },
   {
    "slug": "mondadori-estate",
-   "rank": 4,
+   "rank": 5,
    "tier": "Featured",
    "title": "Mondadori Estate",
    "headline": "Selling a Puglian estate to hotel groups",
@@ -218,7 +262,7 @@
   },
   {
    "slug": "caddis",
-   "rank": 5,
+   "rank": 6,
    "tier": "Featured",
    "title": "Caddis",
    "headline": null,
@@ -268,7 +312,7 @@
   },
   {
    "slug": "enzo-ring",
-   "rank": 6,
+   "rank": 7,
    "tier": "Featured",
    "title": "Enzo",
    "headline": null,
@@ -303,7 +347,7 @@
   },
   {
    "slug": "rebranding-frozen-foods",
-   "rank": 7,
+   "rank": 8,
    "tier": "Featured",
    "title": "Rebranding Frozen Foods",
    "headline": null,
@@ -353,7 +397,7 @@
   },
   {
    "slug": "clay",
-   "rank": 8,
+   "rank": 9,
    "tier": "Featured",
    "title": "Clay",
    "headline": null,
@@ -403,7 +447,7 @@
   },
   {
    "slug": "talaria",
-   "rank": 9,
+   "rank": 10,
    "tier": "Selected",
    "title": "Talaria",
    "headline": null,
@@ -453,7 +497,7 @@
   },
   {
    "slug": "cost-plus-drugs",
-   "rank": 10,
+   "rank": 11,
    "tier": "Selected",
    "title": "Cost Plus Drugs",
    "headline": null,
@@ -498,7 +542,7 @@
   },
   {
    "slug": "nycic-annual-sponsorship-proposal",
-   "rank": 11,
+   "rank": 12,
    "tier": "Selected",
    "title": "NYCIC Annual Sponsorship Proposal",
    "headline": null,
@@ -548,7 +592,7 @@
   },
   {
    "slug": "garrett",
-   "rank": 12,
+   "rank": 13,
    "tier": "Selected",
    "title": "Garrett",
    "headline": null,
@@ -593,7 +637,7 @@
   },
   {
    "slug": "ben-sharf",
-   "rank": 13,
+   "rank": 14,
    "tier": "Selected",
    "title": "Ben Sharf",
    "headline": null,
@@ -638,7 +682,7 @@
   },
   {
    "slug": "new-york-guys",
-   "rank": 14,
+   "rank": 15,
    "tier": "Selected",
    "title": "New York Guys",
    "headline": null,
@@ -683,7 +727,7 @@
   },
   {
    "slug": "the-surf-helmet",
-   "rank": 15,
+   "rank": 16,
    "tier": "Selected",
    "title": "The Surf Helmet",
    "headline": null,
@@ -733,7 +777,7 @@
   },
   {
    "slug": "scribe",
-   "rank": 16,
+   "rank": 17,
    "tier": "Selected",
    "title": "Scribe",
    "headline": null,
@@ -783,7 +827,7 @@
   },
   {
    "slug": "driven",
-   "rank": 17,
+   "rank": 18,
    "tier": "Selected",
    "title": "Driven",
    "headline": null,
@@ -833,7 +877,7 @@
   },
   {
    "slug": "ikea-frysta",
-   "rank": 18,
+   "rank": 19,
    "tier": "Selected",
    "title": "IKEA Frystä",
    "headline": null,
@@ -868,7 +912,7 @@
   },
   {
    "slug": "nyc-students-in-data",
-   "rank": 19,
+   "rank": 20,
    "tier": "Selected",
    "title": "NYC Students, in Data",
    "headline": null,
@@ -898,7 +942,7 @@
   },
   {
    "slug": "cozy",
-   "rank": 20,
+   "rank": 21,
    "tier": "Selected",
    "title": "Cozy",
    "headline": null,
@@ -938,7 +982,7 @@
   },
   {
    "slug": "the-mycelium-project",
-   "rank": 21,
+   "rank": 22,
    "tier": "Selected",
    "title": "The Mycelium Project",
    "headline": null,
@@ -988,7 +1032,7 @@
   },
   {
    "slug": "nike-financial-analysis",
-   "rank": 22,
+   "rank": 23,
    "tier": "Selected",
    "title": "Nike Financial Analysis",
    "headline": null,
@@ -1038,7 +1082,7 @@
   },
   {
    "slug": "the-5th-element-miami",
-   "rank": 23,
+   "rank": 24,
    "tier": "Selected",
    "title": "The 5th Element Miami",
    "headline": null,
@@ -1088,7 +1132,7 @@
   },
   {
    "slug": "rl-prestige-by-ralph-lauren",
-   "rank": 24,
+   "rank": 25,
    "tier": "Selected",
    "title": "RL Prestige by Ralph Lauren",
    "headline": null,
@@ -1138,7 +1182,7 @@
   },
   {
    "slug": "lvmh-value-chain",
-   "rank": 25,
+   "rank": 26,
    "tier": "Selected",
    "title": "LVMH Value Chain",
    "headline": null,
@@ -1173,7 +1217,7 @@
   },
   {
    "slug": "the-hat-dilemma",
-   "rank": 26,
+   "rank": 27,
    "tier": "Selected",
    "title": "The Hat Dilemma",
    "headline": null,
@@ -1223,7 +1267,7 @@
   },
   {
    "slug": "the-toilet-project",
-   "rank": 27,
+   "rank": 28,
    "tier": "Selected",
    "title": "The Toilet Project",
    "headline": null,
@@ -1273,7 +1317,7 @@
   },
   {
    "slug": "titanic",
-   "rank": 28,
+   "rank": 29,
    "tier": "Selected",
    "title": "Titanic",
    "headline": null,
@@ -1303,7 +1347,7 @@
   },
   {
    "slug": "chilewich-x-hockney",
-   "rank": 29,
+   "rank": 30,
    "tier": "Selected",
    "title": "Chilewich x Hockney",
    "headline": null,
@@ -1338,7 +1382,7 @@
   },
   {
    "slug": "le-cocon",
-   "rank": 30,
+   "rank": 31,
    "tier": "Selected",
    "title": "Le Cocon",
    "headline": null,
@@ -1378,7 +1422,7 @@
   },
   {
    "slug": "lvmh-and-kering-style-guide",
-   "rank": 31,
+   "rank": 32,
    "tier": "Selected",
    "title": "LVMH and Kering Style Guide",
    "headline": null,
@@ -1423,7 +1467,7 @@
   },
   {
    "slug": "zayd-turk-at-jams",
-   "rank": 32,
+   "rank": 33,
    "tier": "Selected",
    "title": "Zayd Turk at Jams",
    "headline": null,
@@ -1473,7 +1517,7 @@
   },
   {
    "slug": "rumble-in-the-jungle",
-   "rank": 33,
+   "rank": 34,
    "tier": "Selected",
    "title": "Rumble in the Jungle",
    "headline": null,
@@ -1513,7 +1557,7 @@
   },
   {
    "slug": "the-palace",
-   "rank": 34,
+   "rank": 35,
    "tier": "Selected",
    "title": "The Palace",
    "headline": null,
