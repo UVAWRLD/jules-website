@@ -174,14 +174,6 @@ Focus: Children’s rights · Service · Sustainable development
 
 ## Projects
 
-### Vybe Together: Making plans feel spontaneous again
-
-UX/UI · Professional · 2020-2024
-
-Vybe Together helps people find and host small get-togethers nearby. A host posts a gathering, guests apply, and the host picks who comes. I co-founded it in 2020 and ran the brand and the app design. A lot of the nights further down this page sent their guests to RSVP in it.
-
-Contribution: Creative direction, brand, UX/UI, launch strategy
-
 ### TC Bandol Padel Horizon: A club house renovation you can walk around
 
 3D & Motion · Independent · 2026
@@ -189,6 +181,14 @@ Contribution: Creative direction, brand, UX/UI, launch strategy
 A renovation of the tennis and padel club near my home town in Bandol, done for fun. Instead of a deck, it is a website: the whole headland in 3D, the club house as it is today and as it could be, in real materials or as a white model, with every change shown before and after.
 
 Contribution: Concept, renovation design, 3D, web
+
+### Vybe Together: Making plans feel spontaneous again
+
+UX/UI · Professional · 2020-2024
+
+Vybe Together helps people find and host small get-togethers nearby. A host posts a gathering, guests apply, and the host picks who comes. I co-founded it in 2020 and ran the brand and the app design. A lot of the nights further down this page sent their guests to RSVP in it.
+
+Contribution: Creative direction, brand, UX/UI, launch strategy
 
 ### Cape: Building a resort's identity from its market
 

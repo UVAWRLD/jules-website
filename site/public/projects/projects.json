@@ -2,8 +2,52 @@
  "exported": "2026-09-28",
  "projects": [
   {
-   "slug": "vybe-together",
+   "slug": "tc-bandol",
    "rank": 1,
+   "tier": "Featured",
+   "title": "TC Bandol Padel Horizon",
+   "headline": "A club house renovation you can walk around",
+   "description": "A renovation of the tennis and padel club near my home town in Bandol, done for fun. Instead of a deck, it is a website: the whole headland in 3D, the club house as it is today and as it could be, in real materials or as a white model, with every change shown before and after.",
+   "contribution": "Concept, renovation design, 3D, web",
+   "discipline": "3D & motion",
+   "context": "Independent",
+   "year": "2026",
+   "yearSort": 2026,
+   "prints": [
+    {
+     "src": "public/projects/tc-bandol/1.jpg?v=7e59916f",
+     "w": 840,
+     "h": 511
+    },
+    {
+     "src": "public/projects/tc-bandol/2.jpg?v=000e3f0d",
+     "w": 400,
+     "h": 243
+    },
+    {
+     "src": "public/projects/tc-bandol/3.jpg?v=b9109b03",
+     "w": 400,
+     "h": 243
+    },
+    {
+     "src": "public/projects/tc-bandol/4.jpg?v=c24f4897",
+     "w": 400,
+     "h": 243
+    },
+    {
+     "src": "public/projects/tc-bandol/5.jpg?v=4cdab04e",
+     "w": 400,
+     "h": 243
+    }
+   ],
+   "phone": {
+    "video": "public/projects/tc-bandol/phone.mp4?v=2f3b2db6",
+    "poster": "public/projects/tc-bandol/phone.jpg?v=e4f6556b"
+   }
+  },
+  {
+   "slug": "vybe-together",
+   "rank": 2,
    "tier": "Featured",
    "title": "Vybe Together",
    "headline": "Making plans feel spontaneous again",
@@ -50,50 +94,6 @@
      "h": 344
     }
    ]
-  },
-  {
-   "slug": "tc-bandol",
-   "rank": 2,
-   "tier": "Featured",
-   "title": "TC Bandol Padel Horizon",
-   "headline": "A club house renovation you can walk around",
-   "description": "A renovation of the tennis and padel club near my home town in Bandol, done for fun. Instead of a deck, it is a website: the whole headland in 3D, the club house as it is today and as it could be, in real materials or as a white model, with every change shown before and after.",
-   "contribution": "Concept, renovation design, 3D, web",
-   "discipline": "3D & motion",
-   "context": "Independent",
-   "year": "2026",
-   "yearSort": 2026,
-   "prints": [
-    {
-     "src": "public/projects/tc-bandol/1.jpg?v=7e59916f",
-     "w": 840,
-     "h": 511
-    },
-    {
-     "src": "public/projects/tc-bandol/2.jpg?v=000e3f0d",
-     "w": 400,
-     "h": 243
-    },
-    {
-     "src": "public/projects/tc-bandol/3.jpg?v=b9109b03",
-     "w": 400,
-     "h": 243
-    },
-    {
-     "src": "public/projects/tc-bandol/4.jpg?v=c24f4897",
-     "w": 400,
-     "h": 243
-    },
-    {
-     "src": "public/projects/tc-bandol/5.jpg?v=4cdab04e",
-     "w": 400,
-     "h": 243
-    }
-   ],
-   "phone": {
-    "video": "public/projects/tc-bandol/phone.mp4?v=2f3b2db6",
-    "poster": "public/projects/tc-bandol/phone.jpg?v=e4f6556b"
-   }
   },
   {
    "slug": "cape",
