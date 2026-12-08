@@ -115,7 +115,7 @@ const [ortho, terrain, site, buildings, hdr, , bistro, stool, plant, succulent, 
   // the real high-dynamic-range sky (not an 8-bit copy): bright sun glints on glass, alu and zinc; also lights the photo render
   step(new RGBELoader().setDataType(THREE.FloatType).loadAsync('assets/hdri/lenong_2_1k.hdr').then((t) => { t.mapping = THREE.EquirectangularReflectionMapping; return t; })
     .catch(() => new THREE.TextureLoader().loadAsync('assets/hdri/lenong_2_1k.jpg').then((t) => { t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.SRGBColorSpace; return t; })).catch(() => null)),
-  step(loadPBR(renderer)),
+  step(loadPBR(renderer, { hi: !mobile })),
   step(model('outdoor_table_chair_set_01')),
   step(model('bar_chair_round_01')),
   model('potted_plant_02'),
@@ -236,7 +236,7 @@ const syncLamps = () => { for (const [l, on, root] of lamps) l.intensity = root.
 syncLamps();
 // Fewer, larger meshes: the same image for a fraction of the draw calls (see merge.js).
 if (!/[?&]off=[^&]*merge/.test(location.search)) {
-  const st = [mergeStatic(courts), ...Object.values(clubs).map((c) => mergeStatic(c.root, [c.roofs, c.upper, c.interior]))];
+  const st = [mergeStatic(courts), ...Object.values(clubs).map((c) => mergeStatic(c.root, [c.roofs, c.upper, c.upRoof, c.upperInterior, c.interior]))];
   console.info('merged meshes', st.map((x) => `${x.before}→${x.after}`).join(' · '));
 }
 const settleVariants = () => { clubs.before.root.visible = mode === 'before'; clubs.after.root.visible = mode === 'after'; shadowDirty = true; };
@@ -261,10 +261,12 @@ function setMode(next, animate = true) {
 }
 
 // --- Interior cut-away ---------------------------------------------------------
-let interior = false;
-function setInterior(on) {
-  interior = on;
-  for (const c of Object.values(clubs)) { c.roofs.visible = !on; c.upper.visible = !on; }
+// level 0: the ground floor, roofs and upper storey lifted off; level 1: the R+1, only its gable roof lifted.
+let interior = false, level = 0;
+function setInterior(on, lv = 0) {
+  interior = on; level = on ? lv : 0;
+  const up = on && level === 1;
+  for (const c of Object.values(clubs)) { c.roofs.visible = !on || up; c.upper.visible = !on || up; c.upRoof.visible = !up; c.upperInterior.visible = up; }
   clubs.after.interior.visible = true;
   shadowDirty = true;
   ui.setInterior(on);
@@ -286,7 +288,7 @@ function flyTo(pos, target, dur = 1700) {
 }
 
 function goHotspot(h) {
-  if (h.interior) { setInterior(true); if (mode !== 'after') setMode('after'); }
+  if (h.interior) { setInterior(true, h.level || 0); if (mode !== 'after') setMode('after'); }
   else if (interior) setInterior(false);
   const a = local(...h.anchor);
   flyTo(a.clone().add(new THREE.Vector3(...h.cam).multiplyScalar(h.interior ? Math.min(LENS, 1.25) : LENS)), a);
@@ -304,7 +306,7 @@ const anchors = HOTSPOTS.map((h) => local(...h.anchor));
 const leadMat = new THREE.LineBasicMaterial({ color: 0x2a2520, transparent: true, opacity: 0.28, depthTest: false });
 HOTSPOTS.forEach((h, k) => {
   const a = anchors[k];
-  const base = h.interior ? a.clone().setY(Y0 + 0.05) : new THREE.Vector3(a.x, world.heightAt(a.x, a.z), a.z);
+  const base = h.interior ? a.clone().setY(Y0 + (h.level ? 3.12 : 0.05)) : new THREE.Vector3(a.x, world.heightAt(a.x, a.z), a.z);
   const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints([base, a]), leadMat);
   l.renderOrder = 10;
   l.userData.hotspot = h;
@@ -456,7 +458,7 @@ function tick() {
   // pins
   const w = innerWidth, h = innerHeight;
   HOTSPOTS.forEach((hs, k) => {
-    const show = (!hs.interior || interior) && !(interior && !hs.interior);
+    const show = hs.interior ? interior && (hs.level || 0) === level : !interior;
     hs._line.visible = show;
     v3.copy(anchors[k]).project(camera);
     const vis = show && v3.z < 1 && Math.abs(v3.x) < 1.1 && Math.abs(v3.y) < 1.1;
@@ -795,4 +797,4 @@ function setupMatch() {
 }
 
 // Debug hook for the browser console.
-window.__bandol = { renderer, bloom, hdr, photo, get match() { return match; }, courtSound, heightAt: (x, z) => world.heightAt(x, z), camera, controls, scene, setMode, setInterior, goOverview, local, reveal, composer, get gtao() { return gtao; } };
+window.__bandol = { renderer, bloom, hdr, photo, get match() { return match; }, courtSound, heightAt: (x, z) => world.heightAt(x, z), camera, controls, scene, setMode, setInterior, goOverview, go: (id) => goHotspot(HOTSPOTS.find((h) => h.id === id)), local, reveal, composer, get gtao() { return gtao; } };

@@ -316,6 +316,7 @@ body.panel-open #changes button { padding: 6px 8px; justify-content: center; }
   position: relative; aspect-ratio: 3 / 4; max-height: 52vh; border-radius: 24px; overflow: hidden;
   background: #1b1815; box-shadow: inset 0 0 0 1px var(--hair);
 }
+#media.land .frame { aspect-ratio: 4 / 3; }
 #media .frame::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--hair); pointer-events: none; }
 #media img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .42s var(--ease-out); }
 #media[data-state="photo"] #img-before,
@@ -569,6 +570,7 @@ body.clay .g-goto:hover, body.clay .g-close:hover { background: rgb(0 0 0 / .05)
 .g-goto:active, .g-close:active { transform: scale(.95); }
 /* The card: a lenticular print. Tilting it swaps the picture through fine vertical strips. */
 .g-frame { position: relative; height: 100%; aspect-ratio: 3 / 4; max-width: 100%; perspective: 1500px; touch-action: none; cursor: grab; }
+.g-frame.land { aspect-ratio: 4 / 3; height: auto; width: 100%; max-height: 100%; margin: auto 0; }
 @media (hover: hover) and (pointer: fine) { .g-frame { cursor: default; } }
 .g-card {
   --t: 0; --s: -.6; --m: 0;

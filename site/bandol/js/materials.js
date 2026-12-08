@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-// Bandol texture pack: seamless colour maps made for this site (ChatGPT image, see PROMPTS-textures.md),
+// Bandol texture pack: seamless colour maps made for this site,
 // with normal and ORM (R = ambient occlusion, G = roughness) maps baked from them: assets/tex/<id>/{diff,nor,orm}.jpg
 //
 // Per set:
@@ -12,18 +12,20 @@ import * as THREE from 'three';
 //            the offsets to the pattern (1/14 = one roof column) so joints stay put; 0 = free (grain)
 //   weather  strength of dirt, rain streaks and splash at the foot of walls (default 1)
 //   grey     how much the wood silvers in the sun (teak)
+//   relief   strength of the normal map (default 1)
+//   hi       has 2048 px colour and normal maps in hi/, loaded on computers (phones keep 1024)
 const SETS = {
-  stone:      { id: 'stone', metres: 2.0 },
-  concrete:   { id: 'concrete', metres: 2.4, scatter: [0.25, 0.25] },
-  crepi:      { id: 'crepi', metres: 2.0, detail: true, scatter: [0, 0], weather: 1.3 },
-  render:     { id: 'render', metres: 1.5, detail: true, scatter: [0, 0], weather: 1.2 },
+  stone:      { id: 'stone', relief: 1.8, hi: true, metres: 2.0 },
+  concrete:   { id: 'concrete', relief: 1.5, hi: true, metres: 2.4, scatter: [0.25, 0.25] },
+  crepi:      { id: 'crepi', relief: 1.4, metres: 2.0, detail: true, scatter: [0, 0], weather: 1.3 },
+  render:     { id: 'render', relief: 1.3, hi: true, metres: 1.5, detail: true, scatter: [0, 0], weather: 1.2 },
   alu:        { id: 'alu', metres: 1.0, weather: 0.35 },
-  teak:       { id: 'teak', metres: 2.0, grey: 0.45, weather: 1.2,
+  teak:       { id: 'teak', relief: 1.6, hi: true, metres: 2.0, grey: 0.45, weather: 1.2,
                 boards: [0.0757, 0.1489, 0.2222, 0.2964, 0.3726, 0.4478, 0.5269, 0.603, 0.6821, 0.7612, 0.8394, 0.9185, 0.9995] },
-  oak:        { id: 'oak', metres: 2.4, weather: 0.4, boards: Array.from({ length: 11 }, (_, k) => k / 11) },
-  roof:       { id: 'roof', metres: [14 * 0.235, 2.4], scatter: [1 / 14, 1 / 6], weather: 1.4 }, // one column = one canal-tile pitch
-  tiles:      { id: 'terracotta', metres: 2.0, scatter: [0.1, 0.1] },
-  paving:     { id: 'paving', metres: 2.5, weather: 1.3 },
+  oak:        { id: 'oak', relief: 1.3, hi: true, metres: 2.4, weather: 0.4, boards: Array.from({ length: 11 }, (_, k) => k / 11) },
+  roof:       { id: 'roof', relief: 1.4, hi: true, metres: [14 * 0.235, 2.4], scatter: [1 / 14, 1 / 6], weather: 1.4 }, // one column = one canal-tile pitch
+  tiles:      { id: 'terracotta', relief: 1.5, metres: 2.0, scatter: [0.1, 0.1] },
+  paving:     { id: 'paving', relief: 1.6, metres: 2.5, weather: 1.3 },
   asphalt:    { id: 'asphalt', metres: 1.6, detail: true, scatter: [0, 0], weather: 1.5 },
   slab:       { id: 'slab', metres: 2.0, detail: true, scatter: [0, 0] },
   courtHard:  { id: 'court-hard', metres: 2.0 },
@@ -49,13 +51,13 @@ async function load(url, color, metres, aniso) {
   return t;
 }
 
-export async function loadPBR(renderer) {
+export async function loadPBR(renderer, { hi = false } = {}) {
   const aniso = Math.min(16, renderer.capabilities.getMaxAnisotropy());
-  await Promise.all(Object.entries(SETS).map(async ([key, { id, metres }]) => {
-    const base = `assets/tex/${id}/`;
+  await Promise.all(Object.entries(SETS).map(async ([key, { id, metres, hi: big }]) => {
+    const base = `assets/tex/${id}/`, sharp = base + (hi && big ? 'hi/' : '');
     const [map, normalMap, orm] = await Promise.all([
-      load(base + 'diff.jpg', true, metres, aniso),
-      load(base + 'nor.jpg', false, metres, aniso),
+      load(sharp + 'diff.jpg', true, metres, aniso),
+      load(sharp + 'nor.jpg', false, metres, aniso),
       load(base + 'orm.jpg', false, metres, aniso),
     ]);
     cache[key] = { map, normalMap, orm, metres };
@@ -149,7 +151,7 @@ export function pbr(key, { sat = 1, ...opts } = {}) {
   const weather = set.weather ?? 1, grey = set.grey ?? 0;
   const m = new THREE.MeshStandardMaterial({
     map: s.map, normalMap: s.normalMap, roughnessMap: s.orm, aoMap: s.orm, aoMapIntensity: 1,
-    normalScale: new THREE.Vector2(1, 1), roughness: 1, metalness: 0, ...opts,
+    normalScale: new THREE.Vector2(set.relief ?? 1, set.relief ?? 1), roughness: 1, metalness: 0, ...opts,
   });
   const satCode = sat < 1 ? `diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114))), diffuseColor.rgb, ${sat.toFixed(2)});` : '';
   const boardCode = set.boards ? `{ float h = pH1(pBoardId * 7.31 + 3.0), h2 = pH1(pBoardId * 2.13 + 9.0);
