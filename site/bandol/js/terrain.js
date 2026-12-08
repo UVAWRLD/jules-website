@@ -52,7 +52,11 @@ export async function buildTerrain(scene, { ortho, terrain, buildings, avoid }) 
   const heightAt = (x, zz) => bilerp(x, zz);
 
   // The shoreline comes from the photos, not the altimetry: its 6 m grid cuts the coast in blobs.
-  const drone = await new THREE.TextureLoader().loadAsync('assets/drone.jpg');
+  // Retried like the materials' textures: a dropped request on a phone network left the loader at 92%.
+  let drone;
+  for (let k = 0; ; k++) {
+    try { drone = await new THREE.TextureLoader().loadAsync('assets/drone.jpg'); break; } catch (e) { if (k >= 2) throw e; await new Promise((r) => setTimeout(r, 400 * (k + 1))); }
+  }
   drone.colorSpace = THREE.SRGBColorSpace;
   drone.anisotropy = ortho.anisotropy;
   const shore = photoSea(ortho.image, drone.image, 384);

@@ -676,10 +676,14 @@ async function warmUp() {
   });
   const passes = [tiltH, tiltV, gtao, ...galPasses].filter(Boolean).map((p) => [p, p.enabled]);
   passes.forEach(([p]) => { p.enabled = true; });
-  try { await renderer.compileAsync(scene, camera); } catch { renderer.compile(scene, camera); }
+  // compileAsync polls each shader until the GPU reports it ready, with no limit: on a phone whose
+  // WebGL context is lost (memory pressure, the app sent to the background) that never happens and the
+  // loader sat at 92%. The warm-up only saves first-use hitches, so it gets 8 s, then the site opens.
+  const upTo = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(r, ms))]);
+  try { await upTo(renderer.compileAsync(scene, camera), 8000); } catch { renderer.compile(scene, camera); }
   renderer.shadowMap.needsUpdate = true;
   composer.render();
-  await new Promise((r) => requestAnimationFrame(r));
+  await upTo(new Promise((r) => requestAnimationFrame(r)), 1000);
   shown.forEach((o) => { o.visible = false; });
   culled.forEach((o) => { o.frustumCulled = true; });
   passes.forEach(([p, on]) => { p.enabled = on; });
