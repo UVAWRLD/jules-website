@@ -352,7 +352,7 @@ const FLOORS = {
       { id: 'accueil', name: 'Accueil, cuisine et back-office', tag: 'Accueil', old: 'accueil + lounge', m2: '', fin: 'pl', label: [9.45, 10.5], poly: R(7.58, 8.54, 4.17, 4.29), pairs: ['accueil-bar'],
         desc: 'Le comptoir d\'accueil, ouvert sur le salon. La cuisine est juste derrière lui, sans mur entre les deux.',
         changes: ['Carrelage existant conservé et nettoyé', 'Comptoir avec retour, moins luxueux', 'Caisse et système de réservation sur le comptoir, deux tabourets', 'Lames en composite le long du bar', 'Les deux logos et « TC Bandol Tennis Padel », en gris foncé', 'Panneau back-office cuisine plus visible'] },
-      { id: 'cuisine', name: 'Back-office cuisine', tag: 'Cuisine', old: 'cuisine', m2: '20,6 m²', fin: 'ti', label: [14.0, 11.85], poly: R(11.75, 8.54, 4.85, 4.29), pairs: [],
+      { id: 'cuisine', name: 'Back-office cuisine', tag: 'Cuisine', old: 'cuisine', m2: '20,6 m²', fin: 'ti', label: [14.0, 11.85], poly: R(11.75, 8.54, 4.85, 4.29), pairs: ['accueil-bar'],
         desc: 'La cuisine, derrière le comptoir d\'accueil, ouverte sur lui.',
         changes: ['Appareils de cuisine, frigo et plan de préparation', 'Stock de boissons et alimentaires déplacés en réserve cuisine', 'Frigo et fût de bière retirés et déplacés en back-office cuisine et réserve cuisine'] },
       { id: 'reserve', name: 'Réserve / local de stockage', tag: 'Réserve', old: 'bureau derrière la cheminée', m2: '6,6 m²', fin: 'ti', label: [6.2, 7.3], poly: [[4.63, 7.06], [7.58, 5.3], [7.58, 8.54], [5.0, 8.54]], pairs: [],
@@ -376,7 +376,7 @@ const FLOORS = {
       { id: 'esc', name: 'Escalier et local technique', tag: 'Escalier', old: 'esc. + loc. tech', m2: '7,5 m²', label: [15.45, 8.05], poly: R(14.9, 2.86, 1.12, 5.68), pairs: [],
         desc: 'L\'escalier existant est conservé, il monte au R+1.', changes: ['Escalier conservé', 'Marches en vinyle souple beige foncé'] },
       { id: 'terrasse1', name: 'Terrasse avant et entrée', tag: 'Terrasse avant', old: 'extérieur', m2: '≈ 67 m² (à confirmer)', ext: true, fin: 'dk', label: [4.2, 13.9], poly: R(0.3, 12.83, 16.3, 2.1), pairs: ['entree'],
-        desc: 'La terrasse devant le club house et l\'entrée du salon et de l\'accueil.', changes: ['Terrasse en composite beige', 'Rampe d\'accès PMR vers l\'accueil', 'Enduit beige lisse, peint', 'Menuiseries en aluminium gris'] },
+        desc: 'La terrasse devant le club house et l\'entrée du salon et de l\'accueil.', changes: ['Terrasse en composite beige', 'Rampe d\'accès PMR vers l\'accueil', 'Façade en pierre apparente et béton clair', 'Garde-corps en verre', 'Menuiseries en aluminium gris'] },
     ],
     walls: [
       [10.62, 0, 16.02, 0, E], [16.02, 0, 16.02, 8.54, E], [16.02, 8.54, 16.6, 8.54, E], [16.6, 8.54, 16.6, 12.83, E], [16.6, 12.83, 0.3, 12.83, E],
@@ -440,7 +440,7 @@ const FLOORS = {
         desc: 'Les espaces 3 et 4 réunis en une seule salle, ouverte sur le balcon 2 et, par une porte nouvelle, sur la terrasse.',
         changes: ['Cloison entre les espaces 3 et 4 démolie', 'Donnant accès au balcon 2', 'Nouvelle porte vers la terrasse', 'Plus de pierre apparente, éclairage conservé', 'Sol en vinyle souple beige foncé'] },
       { id: 'balcon2', name: 'Balcon 2', old: 'balcon 2', m2: '7,4 m²', ext: true, fin: 'ti', label: [6.08, 10.7], poly: R(5.15, 8.54, 1.87, 4.29), pairs: ['loggia'],
-        desc: 'Accessible par la salle de réception / réunion.', changes: ['Rénovation du sol et des enduits', 'Pas de garde-corps en verre'] },
+        desc: 'Accessible par la salle de réception / réunion.', changes: ['Rénovation du sol et des enduits'] },
       { id: 'perso', name: 'Sanitaire et vestiaire du personnel', tag: 'Personnel', old: 'sanitaires', m2: '6,6 m²', fin: 'ti', label: [12.2, 7.55], poly: R(10.62, 6.0, 3.15, 2.54), pairs: ['vestiaires-etage'],
         desc: 'Toilettes et casiers pour le personnel, sans douche. La porte vitrée vers la terrasse est condamnée.', changes: ['Casiers', 'WC et lavabo', 'Porte vers la terrasse condamnée'] },
       { id: 'direction', name: 'Bureau de direction et éducateurs sportifs', tag: 'Direction', old: 'espace 1', m2: '11,8 m²', fin: 'pl', label: [14.0, 1.95], poly: R(11.97, 0, 4.05, 2.86), pairs: ['bureau'],
@@ -451,7 +451,7 @@ const FLOORS = {
         desc: 'Usage à confirmer avec Pierre. Donnant sur la terrasse, dans le même esprit que le bureau de direction.', changes: ['Usage à confirmer', 'Porte existante vers la terrasse', 'Sol en vinyle souple beige foncé, murs blancs'] },
       { id: 'terrasse', name: 'Terrasse', old: 'terrasse', m2: '25 m²', ext: true, fin: 'ha', label: [8.3, 6.0], poly: [[10.62, 3.97], [7.1, 3.97], [3.95, 5.7], [5.0, 8.54], [10.62, 8.54]], pairs: ['terrasse-haut'],
         desc: 'Seule l\'étanchéité est refaite. Accès depuis la salle administrative et la salle de réception.',
-        changes: ['Rénovation de l\'étanchéité', 'Plus de pierre apparente ni de bois', 'Garde-corps existants conservés, sans verre (alu ou fil torsadé)', 'Murs peints en blanc'] },
+        changes: ['Rénovation de l\'étanchéité', 'Garde-corps en verre', 'Murs peints en blanc'] },
     ],
     walls: [
       [10.62, 0, 16.02, 0, E], [16.02, 0, 16.02, 12.83, E], [16.02, 12.83, 5.15, 12.83, E], [5.15, 8.54, 10.62, 8.54, E], [10.62, 8.54, 13.77, 8.54, .2],
@@ -498,14 +498,14 @@ const FLOORS = {
 
 // Outdoor zones, in pixels of plan/abords.jpg (1040 × 1332, about 20 px per metre, north up).
 const EXT = [
-  { id: 'clubhouse', name: 'Façades et enseigne', tag: 'Club house', old: 'bâtiment existant', poly: null, label: [190, 395], pairs: ['entree'], desc: 'Façades en enduit beige lisse, menuiseries et pergola en aluminium gris.', changes: ['Enduit beige lisse, peint', 'Pas de pierre apparente', 'Logos TC Bandol et Padel Horizon en gris foncé, au-dessus de l\'enseigne', 'Déco-clim alu gris'] },
-  { id: 'terrasse1', name: 'Terrasse avant', old: 'terrasse 1', m2: '≈ 67 m² (à confirmer)', fin: 'dk', poly: R(309, 232, 83, 324), label: [352, 330], vert: true, pairs: ['entree'], desc: 'La terrasse devant l\'entrée du salon et de l\'accueil.', changes: ['Terrasse agrandie, en composite beige', 'Rampe d\'accès PMR vers l\'accueil'] },
+  { id: 'clubhouse', name: 'Façades et enseigne', tag: 'Club house', old: 'bâtiment existant', poly: null, label: [190, 395], pairs: ['entree'], desc: 'Façades en pierre apparente et béton clair, menuiseries et pergola en aluminium gris.', changes: ['Pierre apparente en partie basse, béton clair au-dessus', 'Garde-corps en verre sur la terrasse', 'Logos TC Bandol et Padel Horizon en gris foncé, au-dessus de l\'enseigne', 'Déco-clim alu gris'] },
+  { id: 'terrasse1', name: 'Terrasse avant', old: 'terrasse 1', m2: '≈ 67 m² (à confirmer)', fin: 'dk', poly: R(309, 232, 83, 324), label: [352, 330], vert: true, pairs: ['entree'], desc: 'La terrasse devant l\'entrée du salon et de l\'accueil.', changes: ['Terrasse agrandie, en composite beige', 'Garde-corps en verre', 'Rampe d\'accès PMR vers l\'accueil'] },
   { id: 'entree', name: 'Entrée du salon', old: 'entrée', pin: [322, 488], label: [352, 470], pairs: ['entree'], desc: 'L\'entrée du salon, de l\'accueil et de la cuisine.', changes: ['Logos en gris foncé'] },
   { id: 'acces', name: 'Accès PMR', old: 'allée latérale', fin: 'ti', poly: [[122, 348], [158, 348], [158, 460], [190, 474], [221, 466], [221, 600], [180, 600], [180, 492], [150, 474], [122, 424]], label: [140, 520], pairs: ['allee', 'clim'], desc: 'L\'allée en graviers, avec le cheminement accessible vers le sanitaire PMR.', changes: ['Dalles conservées pour les fauteuils', 'Rampe d\'accès PMR', 'Quelques plantations'] },
   { id: 'terrasse2', name: 'Terrasse latérale', old: 'terrasse 2', m2: '≈ 45 m² (à confirmer)', fin: 'dk', poly: R(200, 560, 140, 128), label: [270, 615], pairs: ['laterale'], desc: 'La terrasse sous pergola, avec le baby-foot sous l\'auvent.', changes: ['Pergola en aluminium gris', 'Terrasse en composite beige', 'Baby-foot conservé'] },
-  { id: 'scooters', name: 'Parking vélos et scooters', tag: 'Vélos · scooters', old: 'sous les pins', fin: 'hx', poly: R(185, 880, 120, 86), label: [245, 990], pairs: ['scooters'], desc: 'Déplacé sous l\'arbre, sur des dalles alvéolées grises perméables.', changes: ['Dalles alvéolées grises', 'Arceaux pour les vélos', 'Le pin reste en place'] },
+  { id: 'scooters', name: 'Parking vélos et scooters', tag: 'Vélos · scooters', old: 'sous les pins', fin: 'hx', poly: R(185, 880, 120, 86), label: [245, 990], pairs: ['scooters'], desc: 'Déplacé sous l\'arbre, sur des dalles alvéolées grises perméables.', changes: ['Dalles alvéolées grises', 'Arceaux pour les vélos', 'Places scooters marquées', 'Le pin reste en place'] },
   { id: 'extension', name: 'Terrasse sous les pins', tag: 'Sous les pins', old: 'parking deux-roues', m2: '≈ 45 m² (à confirmer)', fin: 'dk', poly: R(208, 688, 132, 130), label: [274, 752], pairs: ['pins'], desc: 'À la place de l\'ancien parking deux-roues, la terrasse continue sous les pins, sans parasol.', changes: ['Terrasse en composite beige', 'Tables et chaises en aluminium gris', 'Les pins restent en place'] },
-  { id: 'cour', name: 'Arrière-cour', old: 'cour, côté graviers', fin: 'gr', poly: R(52, 166, 246, 60), label: [175, 196], pairs: ['arriere-cour'], desc: 'La cour des livraisons, côté graviers, rangée.', changes: ['Graviers propres', 'Local poubelles habillé de composite', 'Enduit beige, pas de pierre', 'Filets verts conservés'] },
+  { id: 'cour', name: 'Arrière-cour', old: 'cour, côté graviers', fin: 'gr', poly: R(52, 166, 246, 60), label: [175, 196], pairs: ['arriere-cour'], desc: 'La cour des livraisons, côté graviers, rangée.', changes: ['Graviers propres', 'Local poubelles habillé de composite', 'Façade en pierre apparente et béton clair', 'Filets verts conservés'] },
   { id: 'cabanon', name: 'Cabanon près du terrain de padel n°1', tag: 'Cabanon', old: 'cabanon', fin: 'cl', poly: R(835, 1176, 120, 48), label: [895, 1158], pairs: ['cabanon'], desc: 'Entre les padels n°1 et n°2, dans le bouquet d\'arbres, le cabanon devient un conteneur habillé de bois, avec deux ouvertures de service.', changes: ['Conteneur habillé de bois', 'Deux comptoirs de service'] },
 ];
 const toSite = ([x, y]) => [50 + 20 * y, 560 - 20 * x]; // plan metres → abords pixels (the plan's +x points north)
