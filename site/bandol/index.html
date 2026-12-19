@@ -1,168 +1,108 @@
 <!DOCTYPE html>
 <html lang="fr">
 <head>
-  <meta charset="utf-8">
-  <script src="js/debug.js"></script>
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#efebe4">
-  <title>TC Bandol Padel Horizon · Rénovation du club house</title>
-  <meta name="description" content="Projet de rénovation du club house du TC Bandol, au Capelan. Maquette 3D interactive.">
-  <link rel="stylesheet" href="css/fonts.css">
-  <link rel="icon" type="image/png" href="assets/brand/favicon.png">
-  <link rel="stylesheet" href="css/style.css">
-  <script type="importmap">
-    { "imports": {
-      "three": "https://cdn.jsdelivr.net/npm/three@0.171.0/build/three.module.js",
-      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.171.0/examples/jsm/",
-      "three/examples/jsm/": "https://cdn.jsdelivr.net/npm/three@0.171.0/examples/jsm/",
-      "three-mesh-bvh": "https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.7.6/build/index.module.js",
-      "three-gpu-pathtracer": "https://cdn.jsdelivr.net/npm/three-gpu-pathtracer@0.0.23/build/index.module.js"
-    } }
-  </script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#efebe4">
+<title>TC Bandol Padel Horizon · Rénovation du club house</title>
+<meta name="description" content="Projet de rénovation du club house du TC Bandol, au Capelan : la visite 3D ou le plan technique, pièce par pièce.">
+<link rel="icon" type="image/png" href="assets/brand/favicon.png">
+<link rel="stylesheet" href="css/fonts.css">
+<link rel="prefetch" href="plan/">
+<style>
+  :root {
+    --paper: #efebe4; --ink: #1e1c19; --ink-2: #4b463f; --ink-3: #7c766c; --ink-4: #a29b90;
+    --pill: rgb(244 242 238 / .9); --hair: rgb(30 25 20 / .14);
+    --ease-out: cubic-bezier(.16, 1, .3, 1); --ease-layout: cubic-bezier(.22, 1, .36, 1); --ease-in: cubic-bezier(.7, 0, .84, 0);
+    --sans: Geist, "Inter Tight", Inter, system-ui, sans-serif; --mono: "Geist Mono", ui-monospace, monospace; --serif: "Instrument Serif", Georgia, serif;
+    color-scheme: light;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: radial-gradient(120% 90% at 50% 45%, #f4f1ec, var(--paper) 60%, #e3ded6);
+    color: var(--ink); font: 14px/22px var(--sans); -webkit-font-smoothing: antialiased; letter-spacing: -.01em; overflow: hidden;
+  }
+  a { color: inherit; text-decoration: none; }
+  :focus-visible { outline: 1px solid var(--ink); outline-offset: 4px; border-radius: 999px; }
+  .mono { font-family: var(--mono); text-transform: uppercase; font-size: 10px; line-height: 14px; letter-spacing: .06em; }
+
+  /* the same dot field as the 3D loader, opening out from the centre */
+  .field { position: fixed; inset: 0; pointer-events: none;
+    background: radial-gradient(circle, rgb(60 50 40 / .34) .8px, transparent 1.2px) 0 0 / 9px 9px;
+    -webkit-mask: radial-gradient(circle at 50% 50%, #000 calc(var(--p) * 75%), transparent calc(var(--p) * 75% + 14%));
+    mask: radial-gradient(circle at 50% 50%, #000 calc(var(--p) * 75%), transparent calc(var(--p) * 75% + 14%));
+  }
+  @property --p { syntax: "<number>"; inherits: true; initial-value: 0; }
+  body { --p: 0; }
+  body.ready { --p: 1; transition: --p 1.6s var(--ease-layout); }
+
+  .page { position: relative; height: 100svh; display: grid; grid-template-rows: 1fr auto; padding: max(24px, env(safe-area-inset-top)) 24px max(24px, env(safe-area-inset-bottom)); }
+  main { display: grid; justify-items: center; align-content: center; gap: 12px; text-align: center; }
+  .crest { width: 72px; height: 72px; margin-bottom: 4px; }
+  .pill { padding: 4px 8px; background: var(--pill); border-radius: 999px; color: var(--ink-3); }
+  h1 { margin: 8px 0 16px; font: 400 clamp(32px, 6vw, 44px)/1 var(--serif); letter-spacing: 0; }
+  h1 span { color: var(--ink-4); }
+
+  .choices { display: grid; gap: 8px; width: min(320px, 100%); }
+  .choice {
+    display: grid; grid-template-columns: 36px 1fr auto; align-items: center; gap: 12px; padding: 5px 18px 5px 8px; border-radius: 999px;
+    background: rgb(244 242 238 / .88); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); box-shadow: inset 0 0 0 1px var(--hair); text-align: left;
+    transition: background .2s, box-shadow .2s, transform .16s var(--ease-out);
+  }
+  .choice .ic { width: 36px; height: 36px; fill: rgb(244 242 238); stroke: var(--ink); stroke-linejoin: round; stroke-linecap: round; transition: fill .2s, transform .3s var(--ease-out); }
+  .choice .ic * { vector-effect: non-scaling-stroke; stroke-width: .75px; }
+  .choice b { font-weight: 400; font-size: 14px; line-height: 18px; }
+  .choice small { display: block; color: var(--ink-3); font-size: 11.5px; line-height: 15px; }
+  .choice i { font-style: normal; color: var(--ink-3); transition: transform .3s var(--ease-out), color .2s; }
+  .choice:active { transform: scale(.97); }
+  @media (hover: hover) and (pointer: fine) {
+    .choice:hover { background: rgb(236 232 225 / .95); box-shadow: inset 0 0 0 1px rgb(30 25 20 / .24); }
+    .choice:hover i { transform: translateX(3px); color: var(--ink); }
+    .choice:hover .ic { fill: rgb(236 232 225); transform: translateY(-1px); }
+  }
+
+  footer { display: flex; justify-content: center; align-items: center; gap: 12px; color: var(--ink-3); }
+  footer img { height: 16px; width: auto; filter: invert(1) brightness(.35); opacity: .8; }
+  footer .sep { width: 1px; height: 12px; background: var(--hair); }
+  footer .pdf { padding: 4px 8px; margin: -4px -8px; border-radius: 999px; color: var(--ink-2); transition: color .2s, background .2s; }
+  @media (hover: hover) and (pointer: fine) { footer .pdf:hover { color: var(--ink); background: rgb(30 25 20 / .06); } }
+
+  /* entrance, then a quick fade out when a choice is taken */
+  main > *, footer { opacity: 0; transform: translateY(12px); }
+  .ready main > *, .ready footer { opacity: 1; transform: none; transition: opacity .7s var(--ease-layout), transform .7s var(--ease-layout); }
+  .ready main > :nth-child(2) { transition-delay: .08s; } .ready main > :nth-child(3) { transition-delay: .16s; }
+  .ready main > :nth-child(4) { transition-delay: .24s; } .ready footer { transition-delay: .36s; }
+  .leaving main, .leaving footer { opacity: 0; transform: scale(.98); transition: opacity .18s var(--ease-in), transform .18s var(--ease-in); }
+
+  @media (max-width: 720px) { .page { padding-left: 16px; padding-right: 16px; } footer { gap: 8px; } }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } main > *, footer { opacity: 1; transform: none; } body { --p: 1; } }
+</style>
 </head>
-<body data-mode="before" class="clay">
-  <canvas id="scene" aria-label="Maquette 3D du Capelan et du club house"></canvas>
-  <div class="vignette" aria-hidden="true"></div>
-
-  <div id="loader" aria-live="polite">
-    <img class="loader-crest" src="assets/brand/crest.png" alt="" width="72" height="72">
-    <span class="mono">Chargement du site</span>
-    <span class="mono"><span id="loader-pct">00</span>%</span>
-    <button id="enter" class="cta" hidden>Entrer</button>
-  </div>
-
-  <header class="chrome">
-    <a class="mark" href="./" aria-label="TC Bandol Padel Horizon">
-      <img class="mark-crest" src="assets/brand/crest.png" alt="Tennis Padel Club Bandol" width="44" height="44">
-      <span class="mark-rule" aria-hidden="true"></span>
-      <img class="mark-ph" src="assets/brand/padel-horizon.png" alt="Padel Horizon" width="80" height="22">
-    </a>
-    <div class="chrome-r">
-      <div class="meta mono">
-        <span>DSP 2026 · Bandol, Var</span>
-        <span id="coords">—</span>
-      </div>
-      <div id="look" class="seg look" role="group" aria-label="Rendu">
-        <button data-look="real" class="active">Réel</button>
-        <button data-look="clay">Maquette</button>
-      </div>
-    </div>
-  </header>
-
-  <section id="intro">
-    <h1 class="serif">Le club house, face à la mer.</h1>
-    <p class="lede">Rénovation du Tennis Club de Bandol, au Capelan. <span>Douze changements, sur la vraie parcelle.</span></p>
-    <p class="micro mono">Maquette 3D · orthophoto IGN · photos du site</p>
-    <button id="start" class="cta">Voir le projet</button>
-  </section>
-
-  <div id="callouts" aria-hidden="true"></div>
-  <div id="pins" aria-label="Points du projet"></div>
-  <nav id="changes" aria-label="Liste des changements"></nav>
-
-  <aside id="panel" aria-live="polite">
-    <button class="panel-grab" aria-label="Afficher le détail" aria-expanded="false"></button>
-    <div class="panel-head mono">
-      <span id="p-index">01 / 12</span>
-      <span id="p-chapter">Extérieur</span>
-      <nav class="panel-nav">
-        <button id="prev" aria-label="Précédent">←</button>
-        <button id="next" aria-label="Suivant">→</button>
-      </nav>
-      <button id="panel-close" aria-label="Fermer">Fermer</button>
-    </div>
-    <div class="panel-view"><div class="panel-body">
-    <h2 id="p-title" class="two-tone"></h2>
-    <p id="p-caption" class="micro mono"></p>
-
-    <div id="media" data-state="loading">
-      <div class="frame">
-        <img id="img-before" alt="Photo du site aujourd’hui">
-        <img id="img-after" alt="Rendu du projet">
-        <span class="badge badge-before mono">Existant</span>
-        <span class="badge badge-after mono">Projet</span>
-        <input id="compare-range" type="range" min="0" max="100" value="50" aria-label="Comparer existant et projet">
-        <button id="photo-next" class="mono" hidden>Photo suivante</button>
-      </div>
-      <p id="media-tag" class="micro mono"></p>
-    </div>
-
-    <ul id="p-changes"></ul>
-
-    <div class="atelier-only">
-      <p class="micro mono">Prompt de rendu · ChatGPT / Midjourney</p>
-      <pre id="p-prompt"></pre>
-      <button id="copy-prompt" class="ghost">Copier le prompt</button>
-    </div>
-
-    </div></div>
-  </aside>
-
-  <nav id="capsule" aria-label="Navigation">
-    <div id="mode" class="seg" data-mode="before">
-      <button data-mode="before" class="active">Existant</button>
-      <button data-mode="after">Projet</button>
-    </div>
-    <div id="chapters" class="chapters"></div>
-    <button id="photo-btn" hidden aria-label="Rendu photo de cette vue" title="Rendu photo"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M8 1.75 10.6 6.2M14.1 6.6 9.4 9.1M11.9 13 7.1 12.6M3.3 12 5.5 7.6M3.6 3.6 8.6 4.5"/></svg></button>
-    <button id="credits-btn" aria-label="Crédits" aria-expanded="false" aria-controls="credits">©</button>
-  </nav>
-  <div id="scan" class="mono" hidden><span class="scan-from">Existant</span><i aria-hidden="true"></i><span class="scan-to">Projet</span></div>
-  <div id="photo-bar" class="mono" role="status" hidden>
-    <span class="pb-ring" aria-hidden="true"></span><span id="photo-status">Préparation de la scène</span>
-    <button id="photo-save" class="pb-save" disabled>Enregistrer</button>
-    <button id="photo-close" class="pb-close" aria-label="Fermer le rendu photo">Fermer</button>
-  </div>
-
-  <div id="credits" class="mono" role="dialog" aria-label="Crédits" hidden>
-    <p class="credits-head">Crédits</p>
-    <ul>
-      <li><span>Conception et maquette 3D</span><span>Jules Bockelee Morvan</span></li>
-      <li><span>Orthophoto, altimétrie, bâti</span><span>© IGN</span></li>
-      <li><span>Courts</span><span>© OpenStreetMap</span></li>
-      <li><span>Matières</span><span>Pack de textures dessiné pour le projet</span></li>
-      <li><span>Mobilier, plantes</span><span>© Poly Haven (CC0)</span></li>
-      <li><span>Scooters</span><span>« Gilera Runner » © _MC_ et « Vespa Scooter » © Marina Belov, Sketchfab, simplifiés</span></li>
-      <li><span>Raquettes</span><span>« Padel Racket » © ARTEL_3D, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> · « Wilson Tennis Racket » © shakira.clancy, Sketchfab, simplifiés</span></li>
-      <li><span>Son « Console Startup »</span><span>© vibritherabjit123 / Freesound, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, raccourci et adouci</span></li>
-      <li><span>Ambiance des courts</span><span>itsadrizzit / Freesound (CC0)</span></li>
-      <li><span>Clic</span><span>benzix2 / Freesound (CC0)</span></li>
-    </ul>
-  </div>
-
-  <button id="pairs-btn" aria-label="Avant / après : comparer les photos du site et du projet" aria-haspopup="dialog">
-    <span class="fan" aria-hidden="true"></span>
-    <span class="pairs-text"><span class="pairs-title">Avant <i>/</i> Après</span><span class="mono pairs-count"></span></span>
-  </button>
-
-  <div id="gallery" role="dialog" aria-modal="true" aria-label="Avant / après" hidden>
-    <div class="g-deck"></div>
-    <div class="g-stage">
-      <header class="g-head">
-        <span class="mono g-index"></span>
-        <h2 class="g-title serif"></h2>
-        <button class="g-goto mono">Voir sur la maquette</button>
-        <button class="g-close mono">Fermer</button>
-      </header>
-      <div class="g-frame">
-        <div class="g-card at-0">
-          <img class="g-before" alt="Photo du site aujourd’hui">
-          <img class="g-after" alt="Projet">
-          <span class="g-lens" aria-hidden="true"></span>
-        </div>
-      </div>
-      <div class="g-sides mono">
-        <button class="g-side" data-side="0" aria-pressed="true">← Existant</button>
-        <span class="g-tilt" aria-hidden="true"><i></i></span>
-        <button class="g-side" data-side="1" aria-pressed="false">Projet →</button>
-      </div>
-      <footer class="g-foot">
-        <button class="g-prev" aria-label="Précédent">←</button>
-        <button class="g-next" aria-label="Suivant">→</button>
-      </footer>
-    </div>
-  </div>
-
-  <script type="module" src="js/main.js"></script>
+<body>
+<div class="field" aria-hidden="true"></div>
+<div class="page">
+  <main>
+    <img class="crest" src="assets/brand/crest.png" alt="Tennis Padel Club Bandol" width="72" height="72">
+    <span class="pill mono">Club house du Capelan · Bandol</span>
+    <h1>La rénovation <span>du club house</span></h1>
+    <nav class="choices" aria-label="Voir le projet">
+      <a class="choice" href="3d/"><svg class="ic" viewBox="0 0 40 40" aria-hidden="true"><polygon points="20.50,10.00 36.71,19.36 24.24,26.56 8.03,17.20"/><polygon points="36.71,26.56 24.24,33.76 24.24,26.56 36.71,19.36"/><polygon points="8.03,24.40 24.24,33.76 24.24,26.56 8.03,17.20"/><polygon points="20.50,2.08 29.23,7.12 22.99,10.72 14.26,5.68"/><polygon points="29.23,15.04 22.99,18.64 22.99,10.72 29.23,7.12"/><polygon points="14.26,13.60 22.99,18.64 22.99,10.72 14.26,5.68"/><polygon points="29.23,11.44 36.71,15.76 33.28,17.74 25.80,13.42"/><polygon points="36.71,19.36 33.28,21.34 33.28,17.74 36.71,15.76"/><polygon points="25.80,17.02 33.28,21.34 33.28,17.74 25.80,13.42"/></svg><span><b>Visite 3D</b><small>Le site en 3D, avant et après</small></span><i aria-hidden="true">→</i></a>
+      <a class="choice" href="plan/"><svg class="ic" viewBox="0 0 40 40" aria-hidden="true"><polygon points="17.60,10.40 35.89,20.96 18.74,30.86 0.45,20.30"/><line x1="17.60" y1="12.71" x2="30.46" y2="20.13"/><line x1="30.46" y1="20.13" x2="17.31" y2="27.73"/><line x1="17.31" y1="27.73" x2="4.45" y2="20.30"/><line x1="4.45" y1="20.30" x2="17.60" y2="12.71"/><line x1="23.89" y1="16.34" x2="17.31" y2="20.13"/><line x1="17.31" y1="20.13" x2="23.89" y2="23.93"/><line x1="11.03" y1="16.50" x2="14.46" y2="18.48"/><line x1="8.17" y1="18.16" x2="14.46" y2="21.79"/><line x1="14.46" y1="21.79" x2="10.74" y2="23.93"/><polygon points="16.06,26.87 16.09,26.45 16.17,26.08 16.32,25.76 16.52,25.50 16.76,25.31 34.48,15.08 34.77,14.97 35.09,14.92 35.43,14.96 35.80,15.07 36.18,15.25 36.55,15.50 36.92,15.81 37.27,16.18 37.59,16.60 37.87,17.04 38.12,17.51 38.32,18.00 38.46,18.48 38.55,18.96 38.58,19.41 38.55,19.83 38.46,20.20 38.32,20.52 38.12,20.77 37.87,20.96 20.15,31.19 19.87,31.31 19.55,31.35 19.20,31.32 18.83,31.21 18.46,31.02 18.08,30.77 17.72,30.46 17.37,30.09 17.05,29.68 16.76,29.23 16.52,28.76 16.32,28.28 16.17,27.79 16.09,27.32"/><polygon points="20.86,29.64 20.83,29.19 20.74,28.71 20.60,28.23 20.40,27.74 20.15,27.27 19.87,26.83 19.55,26.41 19.20,26.04 18.83,25.73 18.46,25.48 18.08,25.30 17.72,25.19 17.37,25.15 17.05,25.20 16.76,25.31 16.52,25.50 16.32,25.76 16.17,26.08 16.09,26.45 16.06,26.87 16.09,27.32 16.17,27.79 16.32,28.28 16.52,28.76 16.76,29.23 17.05,29.68 17.37,30.09 17.72,30.46 18.08,30.77 18.46,31.02 18.83,31.21 19.20,31.32 19.55,31.35 19.87,31.31 20.15,31.19 20.40,31.00 20.60,30.75 20.74,30.43 20.83,30.06"/><polygon points="19.54,28.88 19.51,28.60 19.44,28.32 19.33,28.02 19.18,27.74 19.00,27.48 18.79,27.26 18.57,27.08 18.34,26.95 18.12,26.87 17.92,26.86 17.73,26.91 17.58,27.02 17.47,27.18 17.40,27.38 17.38,27.63 17.40,27.90 17.47,28.19 17.58,28.48 17.73,28.76 17.92,29.02 18.12,29.25 18.34,29.43 18.57,29.56 18.79,29.63 19.00,29.65 19.18,29.60 19.33,29.49 19.44,29.33 19.51,29.12"/></svg><span><b>Plan technique</b><small>Pièce par pièce, avec les photos</small></span><i aria-hidden="true">→</i></a>
+    </nav>
+  </main>
+  <footer class="mono"><a class="pdf" href="dossier.pdf" target="_blank" rel="noopener">Dossier PDF ↓</a><span class="sep"></span><span>Décembre 2026</span><span class="sep"></span><img src="assets/brand/padel-horizon.png" alt="Padel Horizon" width="58" height="16"></footer>
+</div>
+<script>
+  const crest = document.querySelector('.crest');
+  Promise.race([Promise.all([document.fonts.ready, crest.decode().catch(() => {})]), new Promise((r) => setTimeout(r, 1500))])
+    .then(() => requestAnimationFrame(() => document.body.classList.add('ready')));
+  // a short fade before leaving, so the hand-off into the 3D loader (same dots, same crest) feels continuous
+  document.querySelectorAll('.choice').forEach((a) => a.addEventListener('click', (e) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    e.preventDefault(); document.body.classList.add('leaving'); setTimeout(() => { location.href = a.href; }, 180);
+  }));
+  addEventListener('pageshow', (e) => { if (e.persisted) document.body.classList.remove('leaving'); });
+</script>
 </body>
 </html>

@@ -56,6 +56,10 @@ body.loaded #loader > .mono { display: none; }
 #loader > #enter { padding: 7px 16px; color: #1e1c19; background: rgb(30 25 20 / .06); box-shadow: inset 0 0 0 1px rgb(30 25 20 / .14); animation: crest-in .7s var(--ease-layout) both; }
 #loader > #enter:hover { background: rgb(30 25 20 / .1); box-shadow: inset 0 0 0 1px rgb(30 25 20 / .22); }
 #loader > #enter[hidden] { display: none; }
+#loader > #loader-fail { max-width: 300px; text-align: center; line-height: 18px; padding: 8px 12px; border-radius: 12px; }
+#loader > #loader-fail[hidden] { display: none; }
+#loader-fail a { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+body.load-failed #loader > .mono:not(#loader-fail) { display: none; }
 body:not(.ready) :is(#changes, #pins, #callouts) { visibility: hidden; } /* nothing placed until the visitor enters */
 #loader { z-index: 40; } /* above the still-invisible intro text, which covers the button on phones */
 body:not(.ready) :is(.chrome, #intro, #capsule, #pairs-btn) { pointer-events: none; }

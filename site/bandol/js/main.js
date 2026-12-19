@@ -82,7 +82,7 @@ scene.add(hemi);
 
 // --- Load ---------------------------------------------------------------------
 const pct = $('#loader-pct');
-let loaded = 0; const TOTAL = 12; // the last step is the GPU warm-up below
+let loaded = 0; const TOTAL = 17; // every download counts (the big plant model used not to, so phones sat at 92%); the last step is the GPU warm-up below
 const step = (p) => p.then((v) => { const f = ++loaded / TOTAL; pct.textContent = String(Math.round(f * 100)).padStart(2, '0'); document.body.style.setProperty('--p', f.toFixed(3)); return v; });
 const json = (url) => fetch(url).then((r) => r.json());
 const gltf = new GLTFLoader();
@@ -111,20 +111,20 @@ const [ortho, terrain, site, buildings, hdr, , bistro, stool, plant, succulent, 
   step(new THREE.TextureLoader().loadAsync('assets/ortho.jpg')),
   step(json('data/terrain.json')),
   step(json('data/site.json')),
-  json('data/buildings.json'),
+  step(json('data/buildings.json')),
   // the real high-dynamic-range sky (not an 8-bit copy): bright sun glints on glass, alu and zinc; also lights the photo render
   step(new RGBELoader().setDataType(THREE.FloatType).loadAsync('assets/hdri/lenong_2_1k.hdr').then((t) => { t.mapping = THREE.EquirectangularReflectionMapping; return t; })
     .catch(() => new THREE.TextureLoader().loadAsync('assets/hdri/lenong_2_1k.jpg').then((t) => { t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.SRGBColorSpace; return t; })).catch(() => null)),
   step(loadPBR(renderer, { hi: !mobile })),
   step(model('outdoor_table_chair_set_01')),
   step(model('bar_chair_round_01')),
-  model('potted_plant_02'),
+  step(model('potted_plant_02')),
   step(model('potted_plant_04')),
-  model('gilera_runner'),
+  step(model('gilera_runner')),
   step(model('vespa')),
-  model('padel_racket'),
+  step(model('padel_racket')),
   step(model('tennis_racket')),
-  loadPeople().catch((e) => console.warn('people', e)),
+  step(loadPeople().catch((e) => console.warn('people', e))),
   step(Promise.all([
     document.fonts.load('400 16px Geist'), document.fonts.load('400 16px "Geist Mono"'), document.fonts.load('400 32px "Instrument Serif"'),
   ]).catch(() => {})),
@@ -680,16 +680,21 @@ async function warmUp() {
   // WebGL context is lost (memory pressure, the app sent to the background) that never happens and the
   // loader sat at 92%. The warm-up only saves first-use hitches, so it gets 8 s, then the site opens.
   const upTo = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(r, ms))]);
-  try { await upTo(renderer.compileAsync(scene, camera), 8000); } catch { renderer.compile(scene, camera); }
-  renderer.shadowMap.needsUpdate = true;
-  composer.render();
-  await upTo(new Promise((r) => requestAnimationFrame(r)), 1000);
-  shown.forEach((o) => { o.visible = false; });
-  culled.forEach((o) => { o.frustumCulled = true; });
-  passes.forEach(([p, on]) => { p.enabled = on; });
-  shadowDirty = true;
+  try {
+    try { await upTo(renderer.compileAsync(scene, camera), mobile ? 5000 : 8000); } catch { renderer.compile(scene, camera); }
+    renderer.shadowMap.needsUpdate = true;
+    composer.render();
+    await upTo(new Promise((r) => requestAnimationFrame(r)), 1000);
+  } catch (e) {
+    console.warn('warm-up', e); // a lost context or a failed pass must not keep the visitor on the loader
+  } finally {
+    shown.forEach((o) => { o.visible = false; });
+    culled.forEach((o) => { o.frustumCulled = true; });
+    passes.forEach(([p, on]) => { p.enabled = on; });
+    shadowDirty = true;
+  }
 }
-await step(warmUp());
+await step(Promise.race([warmUp(), new Promise((r) => setTimeout(r, 12000))]));
 const match = setupMatch();
 // Browsers only allow sound after a click, so the intro waits for Entrer: the chime then plays with it.
 const begin = () => requestAnimationFrame(() => {
