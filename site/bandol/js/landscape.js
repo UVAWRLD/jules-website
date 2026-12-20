@@ -1,10 +1,7 @@
 // Club-local metres, east / south. The court slabs, ramps and the delivery yard
 // stay on survey grade. The banks below interpolate back to the wider survey.
 import * as THREE from 'three';
-import { pbrSet } from './materials.js';
 
-const smooth = THREE.MathUtils.smoothstep;
-const mix = THREE.MathUtils.lerp;
 const sin = Math.sin, cos = Math.cos;
 function random(seed) {
   return () => (seed = seed * 16807 % 2147483647) / 2147483647;
@@ -48,72 +45,95 @@ export function oliveSpray() {
   return geometry();
 }
 
-function grade(x, z) {
-  // Broad wind-shaped banks, with a flatter clearing behind the pine terrace.
-  const west = smooth(-x, 4.5, 12), east = smooth(x, 14.85, 17.2) * (1 - smooth(x, 18, 20));
-  const south = smooth(z, 28.5, 34), north = smooth(-z, 11.6, 14.3) * (1 - smooth(-z, 14.3, 16));
-  const ripple = .14 * sin(.71 * x + z * .3) + .08 * sin(x * 1.35 - z * 1.2);
-  const rear = west * smooth(z, -3, 1.4) * (1.12 + .45 * sin(z * .32) + ripple);
-  const beds = east * (.53 + .2 * cos(z * .5) + ripple) + north * (.61 + ripple);
-  return .006 + rear + beds + south * (.62 + ripple) + smooth(-z, 21, 25) * (.97 + ripple);
-}
-
-function turf(root, groundAt, rand) {
-  const geo = new THREE.PlaneGeometry(74, 74, 118, 118);
-  geo.rotateX(-Math.PI / 2);
-  geo.translate(-16, 0, 0);
-  const { position: p, uv } = geo.attributes;
-  const color = new THREE.Color(), shade = new THREE.Color(0xa09b8d);
-  const stone = new THREE.Color(0xaaa79d);
-  const rgb = new THREE.BufferAttribute(new Float32Array(p.count * 3), 3);
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i), z = p.getZ(i);
-    const edge = Math.min(37 - Math.abs(x + 16), 37 - Math.abs(z));
-    const h = grade(x, z) + smooth(-x, 17, 22) * (.56 + .34 * sin(z * .34 + x * .31));
-    const road = smooth(-z, 15.8, 16) * (1 - smooth(-z, 21, 21.3));
-    const apron = smooth(x, 9.8, 10.6) * (1 - smooth(x, 14.4, 15.3)) * smooth(-z, 8, 9);
-    const lane = smooth(-x, 15, 17) * (1 - smooth(-x, 36, 38)) * (1 - smooth(z, 1, 6));
-    const paved = Math.max(road, apron, lane);
-    const y = groundAt(x, z) + mix(h, .12, paved * smooth(-z, 8.8, 11));
-    p.setY(i, y - (1 - smooth(edge, 0, 2)) * 1.45);
-    uv.setXY(i, x, z);
-    // Colour variation at three scales, including the dry soil beneath the hedge.
-    const dry = .43 + .17 * sin(z * .81 + x * .66) + .19 * cos(x * 1.62 - z * .29) + .18 * rand();
-    color.setHex(0x637146).lerp(shade, dry).lerp(stone, paved);
-    const shadeLine = Math.min(Math.abs(x + 5.25), Math.abs(z + 12.7), Math.abs(x - 17.4));
-    color.multiplyScalar((.7 + .3 * smooth(shadeLine, 0, 1.65)) * (.94 + .1 * rand()));
-    rgb.setXYZ(i, color.r, color.g, color.b);
+// Small leafy branch clusters along the outside of the hedge. The centre
+// stays opaque, only the irregular silhouette needs alpha-tested geometry.
+function hedgeSprays(root, roof, masses, add) {
+  const rand = random(7889);
+  const sheet = document.createElement('canvas');
+  sheet.width = sheet.height = 256;
+  const ctx = sheet.getContext('2d');
+  for (let j = 0; j < 14; j++) {
+    const a = j * 2.4, length = 46 + 73 * rand();
+    ctx.strokeStyle = '#938866';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(128, 128);
+    ctx.lineTo(128 + length * cos(a), 128 + length * sin(a));
+    ctx.stroke();
+    for (let i = 0; i < 22; i++) {
+      const t = i / 22, side = i % 2 ? -1 : 1, b = a + side * (.39 + rand());
+      const u = 128 + length * t * cos(a), v = 128 + length * t * sin(a);
+      ctx.fillStyle = ['#c6cbb5', '#84896d', '#a8b186', '#e3e2bc'][Math.floor(rand() * 4)];
+      ctx.beginPath();
+      ctx.ellipse(u + 8 * cos(b), v + 8 * sin(b), 11 + rand() * 5, 4 + rand() * 3, b, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
-  geo.setAttribute('color', rgb);
-  geo.computeVertexNormals();
-  // Reuse existing aggregate grain for rough soil rather than shipping a new atlas.
-  const { map, normalMap } = pbrSet('gravel');
-  const mat = new THREE.MeshStandardMaterial({ map, normalMap, normalScale: new THREE.Vector2(.58, .58),
-    vertexColors: true, color: new THREE.Color(1.55, 1.57, 1.5), roughness: .96 });
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.receiveShadow = true;
-  mesh.renderOrder = 10;
-  root.add(mesh);
+  const map = new THREE.CanvasTexture(sheet);
+  map.colorSpace = THREE.SRGBColorSpace;
+  const xyz = [], nor = [], uv = [], rgb = [], idx = [];
+  const card = (x, y, z, a, tilt, size, color, shade) => {
+    const k = xyz.length / 3, u = cos(a), v = sin(a), h = sin(tilt), w = cos(tilt);
+    for (const [i, j] of [[-1, -1], [-1, 1], [1, 1], [1, -1]]) {
+      xyz.push(x + (u * j * h - v * i) * size, y + w * j * size, z + (v * j * h + u * i) * size);
+      nor.push(u * .73, .66 + .22 * j, v * .73);
+      uv.push((i + 1) / 2, (j + 1) / 2);
+      const f = shade * (1 + j * .21);
+      rgb.push(color.r * f, color.g * f, color.b * f);
+    }
+    idx.push(k, k + 1, k + 2, k, k + 2, k + 3);
+  };
+  for (const { x, z, r, h, base, green, tall } of masses) {
+    const count = tall ? 128 : 51;
+    for (let k = 0; k < count; k++) {
+      const t = (.5 + k) / count, a = k * 2.4 + .8 * rand();
+      const d = r * (.86 + rand() * .22) * Math.sqrt(1 - ((t - .43) / .58) ** 2) * (tall ? 1.05 - .51 * t : 1);
+      card(x + d * cos(a), base + t * h, z + d * sin(a), a, .13 + .78 * rand(),
+        (.22 + rand() * .18) * Math.min(1.53, r), green, (.9 + rand() * .72) * (.75 + t));
+    }
+  }
+  function batch() {
+    const g = new THREE.BufferGeometry();
+    for (const [name, data, n] of [['position', xyz, 3], ['normal', nor, 3], ['color', rgb, 3], ['uv', uv, 2]]) {
+      g.setAttribute(name, new THREE.Float32BufferAttribute(data, n));
+      data.length = 0;
+    }
+    g.setIndex(idx);
+    idx.length = 0;
+    return g;
+  }
+  const hedgeMesh = batch();
+  // The climbing plant beside the reception awning in the entrance photo.
+  const ivy = new THREE.Color(0x537132);
+  for (let k = 0; k < 184; k++) {
+    const t = rand();
+    card(6.21 + rand() * .13, .43 + t * 2.90, -3.17 + (rand() - .5) * (.25 + .95 * t),
+      rand() * 1.7 - .85, rand() * .71, .15 + .083 * rand(), ivy, 1 + rand());
+  }
+  const ivyMesh = batch();
+  const brush = new THREE.MeshStandardMaterial({ map, vertexColors: true, roughness: .9, alphaTest: .43,
+    side: THREE.DoubleSide, alphaToCoverage: true });
+  brush.userData.clay = { color: [.515, .556, .463], amt: .96 };
+  // Back faces light like their branch, avoiding black cut-out silhouettes.
+  brush.onBeforeCompile = sh => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>',
+      '#include <normal_fragment_begin>\nnormal *= faceDirection; nonPerturbedNormal = normal;');
+  };
+  add(root, hedgeMesh, brush).castShadow = false;
+  add(roof, ivyMesh, brush).castShadow = false;
 }
 
-export function landscape(root, groundAt, m, box, line, disc, add) {
+export function landscape(root, groundAt, m, box, line, disc, add, roof) {
   const rand = random(531), color = new THREE.Color();
-  turf(root, groundAt, rand);
   const { blade, geometry } = foliage();
-  const ground = (x, z) => grade(x, z) + groundAt(x, z);
+  const ground = groundAt;
   // Irregular evergreen masses with a fringe of individual leaves. Baked shade
   // around the base of each shrub keeps the banks readable in diffuse light.
   const masses = [];
   function bush(x, z, r, h, tall = false) {
     const base = ground(x, z);
     const green = new THREE.Color(tall ? 0x394d34 : rand() > .46 ? 0x607344 : 0x7a8250);
-    masses.push({ x, z, r, h, base, green });
-    for (let i = 0; i < 42; i++) {
-      const a = i * 2.4, t = rand() * .92, d = Math.sqrt(1 - t * t) * r * .81;
-      color.copy(green).multiplyScalar(.8 + rand() * .7);
-      blade(x + cos(a) * d, base + h * t, z + sin(a) * d, a + rand() - .5,
-        r * (.14 + rand() * .19), .09 + rand() * .21, .045, .05, color);
-    }
+    masses.push({ x, z, r, h, base, green, tall });
   }
   // Rear boundary, a break for deliveries, and the bank alongside the courts.
   for (let i = 0; i < 36; i++) {
@@ -135,13 +155,14 @@ export function landscape(root, groundAt, m, box, line, disc, add) {
   for (let i = 0; i < 19; i++) {
     bush(-13.5 - 1.6 * rand(), -14 + i * 1.44, 1.38 + rand() * .89, 1.32 + rand() * 1.91);
   }
+  hedgeSprays(root, roof, masses, add);
   const unit = new THREE.SphereGeometry(1, 11, 7);
   const mass = new THREE.BufferGeometry(), xyz = [], rgb = [], idx = [], uv = [];
-  for (const { x, z, h, r, base, green } of masses) {
+  for (const { x, z, h, r, base, green, tall } of masses) {
     const start = xyz.length / 3, p = unit.attributes.position;
     for (let j = 0; j < p.count; j++) {
       const v = p.getY(j), t = .58 * v + .43;
-      const uneven = .94 + .155 * sin(11 * p.getX(j) + 7 * p.getZ(j) + 13 * v + x + z * 2.7);
+      const uneven = (.91 + .157 * sin(11 * p.getX(j) + 7 * p.getZ(j) + 13 * v + x + z * 2.7)) * (tall ? 1.05 - .51 * t : 1);
       xyz.push(x + r * uneven * p.getX(j), base + h * t, z + r * uneven * p.getZ(j));
       uv.push(unit.attributes.uv.getX(j) * r * 6, unit.attributes.uv.getY(j) * h * 1.8);
       color.copy(green).multiplyScalar((.39 + .74 * t) * (.71 + rand() * .42));
@@ -170,8 +191,10 @@ export function landscape(root, groundAt, m, box, line, disc, add) {
   }
   const map = new THREE.CanvasTexture(leaf);
   map.wrapS = map.wrapT = THREE.RepeatWrapping;
-  add(root, mass, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .94, map,
-    bumpMap: map, bumpScale: .031, color: new THREE.Color(1.36, 1.48, 1.28) }));
+  const hedge = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .94, map,
+    bumpMap: map, bumpScale: .031, color: new THREE.Color(1.36, 1.48, 1.28) });
+  hedge.userData.clay = { color: [.437, .465, .393], amt: .96 };
+  add(root, mass, hedge);
   for (let i = 0; i < 265; i++) {
     const x = i % 2 ? 15.52 + rand() * 1.23 : -2.03 - rand() * 2.55;
     const z = i % 2 ? -8.4 + rand() * 36 : 7.7 + rand() * 22;
@@ -184,7 +207,11 @@ export function landscape(root, groundAt, m, box, line, disc, add) {
   }
   // Single palm beside the gable in the entrance and delivery-yard photographs.
   const x = 8.41, z = -10.74, crown = 8.43;
-  disc(root, m.oak, x, 0, z, .178, crown, .255, 14);
+  disc(root, m.oak, x, -.073, z, .155, crown + .073, .188, 14);
+  for (let i = 0; i < 32; i++) {
+    const r = .19 - i * .001;
+    disc(root, m.wood, x, i * .253, z, r, .023, r + .015, 10);
+  }
   for (let j = 0; j < 27; j++) {
     const a = j * 2.4, len = 1.12 + 1.13 * sin(j / 11), slope = 1.92 - j * .13;
     const pt = t => [x + cos(a) * len * t, crown + slope * t + 3.1 * t * (1 - t), z + sin(a) * len * t];
@@ -196,10 +223,21 @@ export function landscape(root, groundAt, m, box, line, disc, add) {
     }
   }
   add(root, geometry(), m.foliage);
+  // Kerbs at the approach. Follow the surveyed grade, leaving the dropped
+  // crossing and ramp clear. Shadow gaps keep the coping legible at eye level.
+  for (let i = -26; i < 20; i++) {
+    if ((i >= 9 && i <= 13) || (i >= -13 && i <= -11)) continue;
+    const x = i + .5, dx = Math.min(0, x - 13), z = -16.09 - .006 * dx * dx;
+    const k = box(root, m.concrete, x, ground(x, z) - .167, z, Math.hypot(1, .012 * dx) - .014, .29, .186);
+    k.rotation.y = Math.atan(.012 * dx);
+    k.rotation.z = Math.atan(ground(x + .5, z - .006 * dx) - ground(x - .5, z + .006 * dx));
+  }
   // Low stone retaining wall along the planted bank and gravel margin of the lane.
-  box(root, m.stone, -4.55, 0, 6.38, .27, .49, 16.8);
+  box(root, m.stone, -4.55, -.09, 6.38, .27, .58, 16.8);
   box(root, m.concrete, -4.55, .49, 6.38, .33, .061, 16.82);
   box(root, m.gravel, -2.76, -.022, 3.65, 3.27, .057, 11.96);
-  box(root, m.stone, 15.38, 0, 4.4, .28, .34, 25.4);
-  box(root, m.concrete, 15.38, .34, 4.4, .34, .056, 25.43);
+  box(root, m.stone, 15.38, -.09, 4.4, .28, .43, 25.4);
+  for (let j = 0; j < 25; j++) {
+    box(root, m.concrete, 15.38, .34, -7.806 + 1.017 * j, .34, .056, 1.009);
+  }
 }

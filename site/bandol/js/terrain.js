@@ -10,7 +10,42 @@ const SEA = 0.12; // waterline
 // IGN photo pixel -> drone survey pixel, fitted on the six tennis courts (residuals under 1 px)
 const DRONE_X = [-0.54465, -0.3649, 1825.66672], DRONE_Y = [0.36121, -0.54574, 680.24478];
 
-export async function buildTerrain(scene, { ortho, terrain, buildings, avoid, survey = false }) {
+// Blender's Geometry Nodes offsets are millimetres on a 1 m grid. Apply them
+// directly to the survey and to all footings. There is no duplicate ground skin.
+function reliefAt(field, x, z) {
+  const u = x + 60, v = z + 40;
+  if (!field || u < 0 || u >= 120 || v < 0 || v >= 120) return 0;
+  const i = Math.floor(u), j = Math.floor(v), k = j * 121 + i;
+  const a = field[k] + (field[k + 1] - field[k]) * (u - i);
+  const b = field[k + 121] + (field[k + 122] - field[k + 121]) * (u - i);
+  return (a + (b - a) * (v - j)) * .001;
+}
+
+// Bake soft contact at the actual instances before frustum compaction.
+// One byte per sample for the local soil, shared by every pine and both looks.
+function treeShade(group) {
+  const n = 512, shade = new Uint8Array(n * n).fill(255);
+  const t = new THREE.Matrix4(), s = n / 120;
+  for (let i = 0; i < group.children.length; i += 3) {
+    const trunks = group.children[i];
+    for (let k = 0; k < trunks.count; k++) {
+      trunks.getMatrixAt(k, t);
+      const cx = (t.elements[12] - CLUB.x + 60) * s, cy = (80 - t.elements[14] + CLUB.z) * s;
+      for (let y = Math.max(0, Math.floor(cy - 26)); y <= Math.min(n - 1, cy + 26); y++) {
+        for (let x = Math.max(0, Math.floor(cx - 26)); x <= Math.min(n - 1, cx + 26); x++) {
+          const d = ((x + .5 - cx) ** 2 + (y + .5 - cy) ** 2) / (s * s);
+          shade[x + y * n] *= 1 - .63 * Math.exp(-3.7 * d) - .26 * Math.exp(-.15 * d);
+        }
+      }
+    }
+  }
+  const tex = new THREE.DataTexture(shade, n, n, THREE.RedFormat);
+  tex.minFilter = tex.magFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+export async function buildTerrain(scene, { ortho, terrain, buildings, avoid, survey = false, relief = {} }) {
   const G = terrain.grid;
   const [minX, minZ] = terrain.min, [maxX, maxZ] = terrain.max;
   const W = maxX - minX, D = maxZ - minZ;
@@ -49,7 +84,7 @@ export async function buildTerrain(scene, { ortho, terrain, buildings, avoid, su
     }
     for (let k = 0; k < G * G; k++) if (!keep[k] && z[k] > -1.6) z[k] = Math.min(z[k], 0.3) - 1.9;
   }
-  const heightAt = (x, zz) => bilerp(x, zz);
+  const heightAt = (x, zz) => bilerp(x, zz) + reliefAt(relief.banks, x - CLUB.x, zz - CLUB.z);
 
   // The shoreline comes from the photos, not the altimetry: its 6 m grid cuts the coast in blobs.
   // Retried like the materials' textures: a dropped request on a phone network left the loader at 92%.
@@ -85,6 +120,9 @@ export async function buildTerrain(scene, { ortho, terrain, buildings, avoid, su
     sh.uniforms.uFocus = { value: new THREE.Vector2(CLUB.x + 5, CLUB.z + 10) };
     sh.uniforms.uGrade = mat.userData.grade;
     sh.uniforms.uDrone = { value: drone };
+    sh.uniforms.uTreeShade = { value: contacts };
+    sh.uniforms.uSoil = { value: relief.soil || ortho };
+    sh.uniforms.uSoilGrain = { value: pbrSet('gravel').map };
     sh.uniforms.uDroneMix = mat.userData.droneMix;
     sh.uniforms.uDX = { value: new THREE.Vector3(...DRONE_X) };
     sh.uniforms.uDY = { value: new THREE.Vector3(...DRONE_Y) };
@@ -96,7 +134,7 @@ export async function buildTerrain(scene, { ortho, terrain, buildings, avoid, su
         varying vec3 vW;
         uniform vec2 uFocus;
         uniform float uGrade;
-        uniform sampler2D uDrone;
+        uniform sampler2D uDrone, uSoil, uSoilGrain, uTreeShade;
         uniform float uDroneMix;
         uniform vec3 uDX, uDY;
         float tHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -105,46 +143,72 @@ export async function buildTerrain(scene, { ortho, terrain, buildings, avoid, su
           return mix(mix(tHash(i), tHash(i + vec2(1, 0)), f.x), mix(tHash(i + vec2(0, 1)), tHash(i + vec2(1, 1)), f.x), f.y);
         }`)
       .replace('#include <map_fragment>', `
-        // The IGN photo, graded the way a good map app shows it: haze lifted, edges sharpened,
-        // a little more contrast and colour. Done here rather than in the file, so the source stays as surveyed.
-        vec2 tx = 1.0 / vec2(textureSize(map, 0));
-        vec3 s0 = sqrt(texture2D(map, vMapUv).rgb);
-        vec3 nb = (sqrt(texture2D(map, vMapUv + vec2(tx.x, 0.0)).rgb) + sqrt(texture2D(map, vMapUv - vec2(tx.x, 0.0)).rgb)
-                   + sqrt(texture2D(map, vMapUv + vec2(0.0, tx.y)).rgb) + sqrt(texture2D(map, vMapUv - vec2(0.0, tx.y)).rgb)) * 0.25;
-        vec3 wide = (sqrt(texture2D(map, vMapUv + tx * vec2( 3.0,  3.0)).rgb) + sqrt(texture2D(map, vMapUv + tx * vec2(-3.0,  3.0)).rgb)
-                   + sqrt(texture2D(map, vMapUv + tx * vec2( 3.0, -3.0)).rgb) + sqrt(texture2D(map, vMapUv + tx * vec2(-3.0, -3.0)).rgb)) * 0.25;
-        vec3 s = s0 + (s0 - nb) * 0.55 + (s0 - wide) * 0.22;
-        s = clamp((s - 0.035) / 0.95, 0.0, 1.0);
-        s = mix(s, s * s * (3.0 - 2.0 * s), 0.3);
-        float sl = dot(s, vec3(0.299, 0.587, 0.114));
-        s = mix(vec3(sl), s, 1.16);
-        s *= vec3(0.97, 1.0, 0.995); // a touch less red, matched to the drone reference
-        float veg = smoothstep(0.0, 0.06, s.g - max(s.r, s.b) * 0.97) * (1.0 - smoothstep(0.35, 0.6, sl));
-        s = mix(s, s * vec3(0.92, 1.02, 0.94), veg * 0.5);
-        vec3 tex = clamp(mix(s0, s, uGrade), 0.0, 1.0); tex *= tex;
-
         // Drone survey over the club, laid on top of IGN with a soft edge.
         vec2 po = vec2(vMapUv.x, 1.0 - vMapUv.y) * vec2(textureSize(map, 0));
         vec2 pd = vec2(dot(uDX, vec3(po, 1.0)), dot(uDY, vec3(po, 1.0)));
         vec2 dsz = vec2(textureSize(uDrone, 0));
         vec2 edge = min(pd, dsz - pd);
         float dm = smoothstep(0.0, 60.0, min(edge.x, edge.y)) * uDroneMix;
+        // A full drone pixel hides all nine IGN taps. Only pay for the
+        // sharpened orthophoto in the transition band or outside the flight.
+        vec3 tex = vec3(0.);
+        if (dm < 1.) {
+          // The IGN photo, graded the way a good map app shows it: haze lifted, edges sharpened,
+          // a little more contrast and colour. Done here rather than in the file, so the source stays as surveyed.
+          vec2 tx = 1.0 / vec2(textureSize(map, 0));
+          vec3 s0 = sqrt(texture2D(map, vMapUv).rgb);
+          vec3 nb = (sqrt(texture2D(map, vMapUv + vec2(tx.x, 0.0)).rgb) + sqrt(texture2D(map, vMapUv - vec2(tx.x, 0.0)).rgb)
+                     + sqrt(texture2D(map, vMapUv + vec2(0.0, tx.y)).rgb) + sqrt(texture2D(map, vMapUv - vec2(0.0, tx.y)).rgb)) * 0.25;
+          vec3 wide = (sqrt(texture2D(map, vMapUv + tx * vec2( 3.0,  3.0)).rgb) + sqrt(texture2D(map, vMapUv + tx * vec2(-3.0,  3.0)).rgb)
+                     + sqrt(texture2D(map, vMapUv + tx * vec2( 3.0, -3.0)).rgb) + sqrt(texture2D(map, vMapUv + tx * vec2(-3.0, -3.0)).rgb)) * 0.25;
+          vec3 s = s0 + (s0 - nb) * 0.55 + (s0 - wide) * 0.22;
+          s = clamp((s - 0.035) / 0.95, 0.0, 1.0);
+          s = mix(s, s * s * (3.0 - 2.0 * s), 0.3);
+          float sl = dot(s, vec3(0.299, 0.587, 0.114));
+          s = mix(vec3(sl), s, 1.16);
+          s *= vec3(0.97, 1.0, 0.995); // a touch less red, matched to the drone reference
+          float veg = smoothstep(0.0, 0.06, s.g - max(s.r, s.b) * 0.97) * (1.0 - smoothstep(0.35, 0.6, sl));
+          s = mix(s, s * vec3(0.92, 1.02, 0.94), veg * 0.5);
+          tex = clamp(mix(s0, s, uGrade), 0.0, 1.0); tex *= tex;
+        }
         if (dm > 0.0) tex = mix(tex, texture2D(uDrone, vec2(pd.x / dsz.x, 1.0 - pd.y / dsz.y)).rgb, dm);
 
-        // Close up, 20 cm pixels go soft: fine ground detail fades in only when a screen pixel
-        // covers less ground than a photo pixel, shaped by what the photo shows there.
+        // Blend the registered Blender soil back into the photograph along
+        // the road, the pine belt and the east edge of the perimeter hedge.
+        vec2 q = vW.xz - uFocus + vec2(5.0, 10.0);
+        float rx = min(0.0, q.x - 13.0);
+        float road = -20.3 - .006 * rx * rx;
+        float jitter = (tNoise(q * .45) - .5) * 1.5;
+        float w = smoothstep(-54.0, -30.0, q.x + jitter) * (1.0 - smoothstep(17.0, 19.0, q.x + jitter));
+        w *= smoothstep(road - 1.0, road + 5.0, q.y + jitter) * (1.0 - smoothstep(30.0, 46.0, q.y + jitter));
+        vec2 suv = vec2(q.x + 60.0, 80.0 - q.y) / 120.0;
+        vec3 soil = texture2D(uSoil, suv).rgb;
         float foot = length(fwidth(vW.xz));
-        float near_w = (1.0 - smoothstep(0.04, 0.22, foot)) * uGrade;
-        if (near_w > 0.0) {
-          vec2 q = vW.xz;
-          float n1 = tNoise(q * 7.0), n2 = tNoise(q * 2.6 + 17.0), n3 = tNoise(q * 0.9 - 31.0), n4 = tNoise(q * 19.0 + 5.0);
-          float bare = smoothstep(0.35, 0.6, sl) * smoothstep(-0.02, 0.06, s.r - s.b);
-          float leaf = (n1 * 0.55 + n2 * 0.3 + n3 * 0.15 - 0.5) * 0.5 + (step(0.78, n4) - 0.2) * -0.12;
-          float grit = (n4 * 0.5 + n1 * 0.3 + n3 * 0.2 - 0.5) * 0.22 + step(0.86, n4) * 0.08;
-          float flat_ = (n2 * 0.6 + n3 * 0.4 - 0.5) * 0.08;
-          float d = mix(mix(flat_, grit, bare), leaf, veg);
-          tex *= 1.0 + d * near_w;
-        }
+        float near_w = (1.0 - smoothstep(.05, .29, foot)) * uGrade;
+        vec3 grit = texture2D(uSoilGrain, q * .43).rgb;
+        float grain = clamp(dot(grit, vec3(.75, 1.1, .62)) + .32, .48, 1.45);
+        float dry = tNoise(q * 1.53 + 9.1);
+        soil *= (1.0 + .37 * (dry - .5)) * mix(1.0, grain, .74 * near_w);
+        tex = mix(tex * (1.0 + .23 * near_w * (dry - .5)), soil, w * uGrade * ${relief.soil ? '1.0' : '0.0'});
+        // Signed distances in metres, measured from the 10 m survey grid.
+        // Paint the crossing, path and kerbs onto this one surface.
+        float aa = max(foot * .6, .012);
+        float street = (q.y - road) * inversesqrt(1.0 + .000144 * rx * rx);
+        float zone = smoothstep(-49., -30., q.x) * (1. - smoothstep(24., 40., q.x));
+        float ribbon = (1. - smoothstep(5.8, 7., abs(street))) * zone;
+        float tarmac = 1. - smoothstep(4.15-aa, 4.15+aa, abs(street));
+        float entry = max(abs(q.x - 11.58) - 2.31, abs(q.y + 12.6) - 4.66);
+        float path = 1. - smoothstep(-aa, aa, entry);
+        float gutter = 1. - smoothstep(.085, .085+aa, abs(abs(street)-4.17));
+        float crosswalk = min(abs(q.x-10.5), abs(q.x+11.7));
+        float stripe = (1. - smoothstep(1.34, 1.34+aa, crosswalk)) *
+          (1. - smoothstep(.21, .21+aa, abs(fract(street+.5)-.5))) *
+          (1. - smoothstep(3.4, 3.4+aa, abs(street)));
+        vec3 asphalt = vec3(.166, .16, .151) * (1.0 + .22*(dry-.5));
+        vec3 paving = mix(vec3(.42, .383, .317), asphalt, tarmac);
+        paving = mix(paving, vec3(.59, .565, .516), max(stripe,gutter));
+        tex = mix(tex, paving * mix(1., grain, .38), ribbon * uGrade);
+        tex = mix(tex, asphalt * .89, path * uGrade);
         diffuseColor.rgb *= tex;
         float fd = distance(vW.xz, uFocus);
         float focus = 1.0 - smoothstep(60.0, 180.0, fd);
@@ -154,12 +218,20 @@ export async function buildTerrain(scene, { ortho, terrain, buildings, avoid, su
         vec2 g = abs(fract(vW.xz / 10.0 - 0.5) - 0.5) / fwidth(vW.xz / 10.0);
         float line = 1.0 - min(min(g.x, g.y), 1.0);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.95, 0.85), line * 0.07 * (1.0 - focus * 0.6));
-      `);
+      `)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        float route = max(path, ribbon * tarmac);
+        diffuseColor.rgb *= 1.0 + maquette * (.25 * stripe * zone - .193 * route + .075 * ribbon * (1.-tarmac));
+        vec2 margin = min(suv, 1. - suv);
+        float ambient = texture2D(uTreeShade, suv).r;
+        diffuseColor.rgb *= mix(1., ambient, smoothstep(.0, .055, min(margin.x, margin.y)));
+        roughnessFactor -= .16 * route;`);
   };
   mat.customProgramCacheKey = () => 'terrain-focus-drone';
   mat.userData.droneMix = { value: 1 }; // 0 hides the drone survey
   mat.userData.grade = { value: 1 }; // 0 shows the photo as delivered
-  mat.userData.clay = { color: [0.94, 0.93, 0.9], amt: 0.9 };
+  mat.userData.clay = { color: [.62, .603, .558], amt: .96 };
+  mat.addEventListener('dispose', () => relief.soil?.dispose());
   const ground = new THREE.Mesh(geo, mat);
   ground.receiveShadow = true;
   ground.name = 'terrain';
@@ -301,6 +373,8 @@ export async function buildTerrain(scene, { ortho, terrain, buildings, avoid, su
   // --- Pines ------------------------------------------------------------------
   const pines = await buildPines(ortho.image, { minX, minZ, W, D, heightAt, avoid });
   scene.add(pines);
+  const contacts = treeShade(pines);
+  mat.addEventListener('dispose', () => contacts.dispose());
 
   let dotsGeo;
   if (survey) {

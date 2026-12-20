@@ -14,7 +14,7 @@ import { buildTerrain } from './terrain.js';
 import { buildClubhouse, setProps } from './clubhouse.js';
 import { createUI } from './ui.js';
 import { loadPBR, GROUND } from './materials.js';
-import { reveal, patchScene, revealDots } from './reveal.js';
+import { reveal, probes, patchScene, revealDots } from './reveal.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { HorizontalTiltShiftShader } from 'three/addons/shaders/HorizontalTiltShiftShader.js';
 import { VerticalTiltShiftShader } from 'three/addons/shaders/VerticalTiltShiftShader.js';
@@ -48,10 +48,10 @@ renderer.toneMappingExposure = 0.9;
 renderer.localClippingEnabled = true;
 
 const scene = new THREE.Scene();
-// Backdrop: warm paper in both looks, like a model photographed on a studio sweep.
+// Pale Mediterranean sky at eye level, warm paper for the scale model.
 const bgCanvas = Object.assign(document.createElement('canvas'), { width: 4, height: 512 });
 const bgTex = new THREE.CanvasTexture(bgCanvas); bgTex.colorSpace = THREE.SRGBColorSpace;
-const BG = { dark: ['#f6f3ee', '#efebe4', '#e4dfd7'], light: ['#f4f2ee', '#ebe8e2', '#dedad3'] };
+const BG = { dark: ['#a9c8d9', '#edece4', '#e4dfd7'], light: ['#f4f2ee', '#ebe8e2', '#dedad3'] };
 const mixHex = (a, b, t) => '#' + new THREE.Color(a).lerp(new THREE.Color(b), t).getHexString();
 function drawBackdrop(t) {
   const x = bgCanvas.getContext('2d'), g = x.createLinearGradient(0, 0, 0, 512);
@@ -60,7 +60,7 @@ function drawBackdrop(t) {
 }
 drawBackdrop(0);
 scene.background = bgTex;
-scene.fog = new THREE.Fog(0xece8e1, 520, 1300);
+scene.fog = new THREE.Fog(0xece8e1, 62, 268);
 
 // Long lens: a flatter, near-axonometric view (less perspective skew), like a model shot from afar.
 const FOV = mobile ? 30 : 21;
@@ -78,7 +78,7 @@ controls.zoomSpeed = 0.8;
 const sun = new THREE.DirectionalLight(0xfff1e4, 2.5);
 sun.castShadow = true;
 sun.shadow.mapSize.setScalar(2048);
-sun.shadow.bias = -0.0003;
+sun.shadow.bias = -.000065;
 sun.shadow.normalBias = 0.05;
 sun.shadow.intensity = 0;
 const sc = sun.shadow.camera;
@@ -130,7 +130,40 @@ async function model(name) {
   } catch (e) { console.warn('model', name, e); return null; }
 }
 
-const [ortho, terrain, site, buildings, hdr, textureSets, gilera, vespa, padelRacket, tennisRacket] = await Promise.all([
+// Decode the Blender fields once, alongside the original site assets. Old
+// browsers can use the HDR sky and contact pass alone if gzip is unavailable.
+async function field(file, bytes) {
+  const response = await fetch('assets/relief/' + file);
+  if (!response.ok) throw new Error(file);
+  const buffer = await response.arrayBuffer();
+  if (buffer.byteLength === bytes) return buffer;
+  if (file.endsWith('.gz') && typeof DecompressionStream !== 'undefined') {
+    const stream = new Blob([buffer]).stream().pipeThrough(new DecompressionStream('gzip'));
+    const data = await new Response(stream).arrayBuffer();
+    if (data.byteLength === bytes) return data;
+  }
+  throw new Error('Unsupported field ' + file);
+}
+async function loadRelief() {
+  const optional = p => p.catch(e => { console.warn('Bandol relief', e); return null; });
+  const [soil, banks, sky] = await Promise.all([
+    optional(new THREE.TextureLoader().loadAsync('assets/relief/soil.jpg')),
+    optional(field('banks.bin', 2 * 121 * 121)),
+    optional(field('sky.gz', 96 * 36 * 160)),
+  ]);
+  if (soil) soil.colorSpace = THREE.SRGBColorSpace;
+  if (sky) {
+    const tex = new THREE.Data3DTexture(new Uint8Array(sky), 96, 36, 160);
+    tex.format = THREE.RedFormat;
+    tex.minFilter = tex.magFilter = THREE.LinearFilter;
+    tex.needsUpdate = true;
+    probes.sky.value = tex;
+  }
+  return { soil, banks: banks && new Int16Array(banks) };
+}
+
+const [relief, ortho, terrain, site, buildings, hdr, textureSets, gilera, vespa, padelRacket, tennisRacket] = await Promise.all([
+  loadRelief(),
   step(new THREE.TextureLoader().loadAsync('assets/ortho.jpg')),
   step(json('data/terrain.json')),
   step(json('data/site.json')),
@@ -181,11 +214,12 @@ const padelFrames = PADEL.map((d) => ({ c: new THREE.Vector2(d.x, d.z), ang: d.a
 const frames = [...tennis.map((t) => t.f), ...padelFrames];
 const avoid = (x, z) => frames.some((f) => inFrame(f, x, z, 3));
 
-const world = await buildTerrain(scene, { ortho, terrain, buildings, avoid, survey });
+const world = await buildTerrain(scene, { ortho, terrain, buildings, avoid, survey, relief });
 const updateVisibility = siteVisibility(world);
 const Y0 = world.clubY;
 GROUND.value = Y0;
 const clubOrigin = new THREE.Vector3(CLUB.x, Y0, CLUB.z);
+probes.origin.value.copy(clubOrigin);
 const local = (x, y, z) => new THREE.Vector3(CLUB.x + x, Y0 + y, CLUB.z + z);
 
 const courts = new THREE.Group();
@@ -296,6 +330,7 @@ function setMode(next, animate = true) {
 let interior = false, level = 0;
 function setInterior(on, lv = 0) {
   wake();
+  probes.strength.value = on ? .32 : 1; // the cutaway opens to the sky
   interior = on; level = on ? lv : 0;
   const up = on && level === 1;
   const c = clubs.after;
@@ -310,17 +345,22 @@ function setInterior(on, lv = 0) {
 // Keep the renovated building and the pergola together on the opening screen.
 const OVERVIEW = { pos: new THREE.Vector3(), target: local(2, 2.4, 3.8) };
 function fitOverview() {
+  if (params.has('aerial')) {
+    OVERVIEW.target.copy(local(-7, 1, 6));
+    OVERVIEW.pos.copy(local(27, 190, 22));
+    return;
+  }
   const span = Math.max(23, (innerWidth <= 720 ? 31 : 38) / camera.aspect);
   OVERVIEW.pos.set(1, .48, .61).normalize()
-    .multiplyScalar(span / (2 * Math.tan(camera.fov * Math.PI / 360))).add(OVERVIEW.target);
+    .multiplyScalar(span / (2 * Math.tan(FOV * Math.PI / 360))).add(OVERVIEW.target);
 }
 fitOverview();
 let fly = null;
 const easeOut = (t) => (t >= 1 ? 1 : 1 - Math.pow(2, -10 * t));
-function flyTo(pos, target, dur = 1700) {
+function flyTo(pos, target, dur = 1700, fov = FOV) {
   wake();
   if (reduced) dur = 1;
-  fly = { p0: camera.position.clone(), t0: controls.target.clone(), p1: pos.clone(), t1: target.clone(), s: performance.now(), dur };
+  fly = { f0: camera.fov, f1: fov, p0: camera.position.clone(), t0: controls.target.clone(), p1: pos.clone(), t1: target.clone(), s: performance.now(), dur };
   controls.enabled = false;
 }
 
@@ -331,9 +371,15 @@ function frameStop(h, duration) {
   const usable = phone ? innerWidth * .91 : Math.max(260, innerWidth - 508);
   const height = phone ? innerHeight * .6 : innerHeight * .76;
   const space = Math.min(usable, height * (h.interior ? 1.17 : 1.48));
-  const distance = h.width * innerHeight / (2 * space * Math.tan(camera.fov * Math.PI / 360));
+  // At the long overview focal length the lens sits behind the court
+  // fence or among the crowns. Fit a wider lens to the same plan anchor.
+  const half = h.width * innerHeight / (2 * space);
+  const reach = { terrasse2: 10.8, entree: 12, scooters: 8.4, extension: 10.2, cour: 13, acces: 12 };
+  const fov = h.interior ? FOV : THREE.MathUtils.clamp(
+    Math.atan(half / (reach[h.id] || 18)) * 360 / Math.PI, FOV, phone ? 82 : 53);
+  const distance = half / Math.tan(fov * Math.PI / 360);
   const eye = new THREE.Vector3(...h.cam).multiplyScalar(distance);
-  flyTo(eye.add(a), a, duration);
+  flyTo(eye.add(a), a, duration, fov);
 }
 function goHotspot(h) {
   if (h.interior) {
@@ -423,6 +469,10 @@ function tick() {
 
   if (fly) {
     const t = Math.min(1, (now - fly.s) / fly.dur), e = easeOut(t);
+    if (fly.f0 !== fly.f1) {
+      camera.fov = THREE.MathUtils.lerp(fly.f0, fly.f1, e);
+      camera.updateProjectionMatrix();
+    }
     camera.position.lerpVectors(fly.p0, fly.p1, e);
     // arc the path a little for a "drone" feel
     camera.position.y += Math.sin(Math.PI * e) * fly.p0.distanceTo(fly.p1) * 0.08;
@@ -478,15 +528,25 @@ function tick() {
     reveal.uClay.value = Math.abs(clayTarget - c) < 0.002 ? clayTarget : c;
     applyLook(reveal.uClay.value);
   }
+  // Keep enough depth precision for the 15 mm forecourt reveal at aerial
+  // scale. GTAOPass reads the current camera projection on each render.
+  const viewDistance = camera.position.distanceTo(controls.target);
+  scene.fog.near = viewDistance + 18;
+  scene.fog.far = viewDistance + 224 + reveal.uClay.value * 320;
+  const near = viewDistance < 42 ? .35 : viewDistance < 115 ? 1.5 : viewDistance < 300 ? 6 : 18;
+  if (camera.near !== near) {
+    camera.near = near;
+    camera.updateProjectionMatrix();
+  }
   // Diorama blur by distance
   {
     const d = camera.position.distanceTo(controls.target);
     if (measure) tiltIn = 1;
     tiltIn += ((intro ? 0 : 1) - tiltIn) * Math.min(1, dt * 0.8); // keep the dot survey sharp, then ease the diorama blur in
-    const k = THREE.MathUtils.smoothstep(d, 50 * LENS, 260 * LENS) * (reduced || match ? 0 : 1) * tiltIn;
+    const k = THREE.MathUtils.smoothstep(d, 96 * LENS, 320 * LENS) * (reduced || match ? 0 : 1) * tiltIn;
     tiltH.enabled = tiltV.enabled = k > 0.02;
-    tiltH.uniforms.h.value = (2.6 * k) / (fixedBench ? 1280 : innerWidth);
-    tiltV.uniforms.v.value = (2.6 * k) / (fixedBench ? 720 : innerHeight);
+    tiltH.uniforms.h.value = (1.2 * k) / (fixedBench ? 1280 : innerWidth);
+    tiltV.uniforms.v.value = (1.2 * k) / (fixedBench ? 720 : innerHeight);
   }
 
   // Avant / Après open: the scene behind the card fades to grey and goes soft, more so towards the edges.
@@ -533,7 +593,7 @@ function tick() {
   // pins
   const w = innerWidth, h = innerHeight;
   // During inspection, clear the centre so labels don't cover the fitted room.
-  const showPins = !currentStop && !match && document.body.classList.contains('explored');
+  const showPins = viewDistance < 86 * LENS && !currentStop && !match && document.body.classList.contains('explored');
   if (showPins || showLast !== showPins) HOTSPOTS.forEach((hs, k) => {
     const show = showPins && !hs.interior;
     hs._line.visible = show;
@@ -562,14 +622,14 @@ function tick() {
   // The scene doesn't move during the intro, only the camera (and with it the little billboard
   // figures): their shadows are refreshed every 4th frame there instead of every frame.
   // At room scale use the same shadow budget over a smaller patch of ground.
-  const span = interior ? 14 : currentStop ? 25 : camera.position.distanceTo(controls.target) < 135 ? 52 : 165;
+  const span = interior ? 14 : currentStop ? 25 : viewDistance < 94 ? 32 : viewDistance < 210 ? 69 : 165;
   if (sc.right !== span || shadowDirty) {
     sun.target.position.copy(controls.target);
     sun.position.set(90, 150, 115).add(controls.target);
     sc.left = sc.bottom = -span;
     sc.right = sc.top = span;
     sc.updateProjectionMatrix();
-    sun.shadow.normalBias = span <= 25 ? .012 : .046;
+    sun.shadow.normalBias = span <= 32 ? .016 : .042;
     shadowDirty = true;
   }
   if (scan || shadowDirty || (intro && ++introShadow % 4 === 0)) { renderer.shadowMap.needsUpdate = true; shadowDirty = false; }
@@ -712,6 +772,10 @@ addEventListener('resize', () => setLookUI(lookUI, false));
 
 function endSweep() {
   sweep = 0; reveal.uReal.value = -100; reveal.uClay.value = clayTarget = 0; applyLook(0); setLookUI('real');
+  if (!clubs.after.glass.userData.capture.value) {
+    updateVisibility(null);
+    captureCourt();
+  }
 }
 const LOOK = {
   hemi: [new THREE.Color(0xd6e2f0), new THREE.Color(0xffffff)],
@@ -721,10 +785,11 @@ const LOOK = {
 function applyLook(t) {
   drawBackdrop(t);
   hemi.color.lerpColors(LOOK.hemi[0], LOOK.hemi[1], t);
-  hemi.intensity = 0.45 + 0.65 * t;
+  hemi.intensity = .44 + .18 * t;
+  scene.environmentIntensity = .67 - .24 * t;
   sun.color.lerpColors(LOOK.sun[0], LOOK.sun[1], t);
   scene.fog.color.lerpColors(LOOK.fog[0], LOOK.fog[1], t);
-  renderer.toneMappingExposure = 0.9 + 0.22 * t;
+  renderer.toneMappingExposure = .9 - .08 * t;
   document.body.classList.add('clay');
   document.body.classList.toggle('look-real', t < 0.5);
 }
@@ -746,6 +811,13 @@ reveal.uCenter.value.set(CLUB.x, CLUB.z + 8);
 // Intro survey: a cloud of tiny dots sampled over every surface (ground, buildings, courts, club),
 // drawn outward from the club house before the solid form fills in behind it.
 scene.updateMatrixWorld(true);
+// All model and terrain transforms are now baked. Cutaways toggle visibility,
+// while player billboards and the sun are the only moving scene objects.
+scene.traverse(o => {
+  if (o === scene || o === sun || o === sun.target || o.userData.figure) return;
+  o.matrixAutoUpdate = false;
+  o.matrixWorldAutoUpdate = false;
+});
 function surfaceDots(roots, perM2, cap) {
   const out = [], p = new THREE.Vector3();
   const meshes = [];
@@ -777,7 +849,12 @@ if (survey) {
 }
 for (const c of Object.values(clubs)) c.root.traverse((o) => {
   if (o.userData.figure) return;
-  (Array.isArray(o.material) ? o.material : o.material ? [o.material] : []).forEach((m) => { m.userData.clay = { amt: 0 }; m.userData.fresh = true; });
+  (Array.isArray(o.material) ? o.material : o.material ? [o.material] : []).forEach((m) => {
+    m.userData.fresh = true;
+    m.userData.probes = c === clubs.after && !m.transparent;
+    if (m.userData.glass || m.transparent && m.metalness > .5) m.userData.clay = { color: [.36, .45, .47] };
+    else if (!m.userData.clay && (m.alphaTest > 0 || m.metalness >= .4)) m.userData.clay = { color: [.435, .427, .395] };
+  });
 });
 leadMat.userData.clay = { amt: 0 };
 patchScene(scene, survey);
@@ -800,6 +877,28 @@ if (survey) {
 controls.target.copy(OVERVIEW.target);
 controls.update();
 
+// Static surroundings seen from the terrace. Keep this out of the animation
+// loop and out of the survey sweep, where the surroundings are still forming.
+const courtView = new THREE.WebGLRenderTarget(512, 256, {
+  type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter,
+});
+function captureCourt() {
+  const glass = clubs.after.glass;
+  const eye = new THREE.PerspectiveCamera(90, 2, .15, 450);
+  eye.position.copy(local(7.1, 2.05, -.1));
+  eye.lookAt(local(16, 2.05, -.1));
+  const target = renderer.getRenderTarget();
+  glass.visible = false;
+  try {
+    renderer.setRenderTarget(courtView);
+    renderer.render(scene, eye);
+    glass.userData.capture.value = courtView.texture;
+  } finally {
+    renderer.setRenderTarget(target);
+    glass.visible = true;
+  }
+}
+
 // Only warm the opening view. Compiling hidden alternatives, the whole town
 // and the blurred gallery before Entrer increases both memory use and latency.
 async function warmUp() {
@@ -808,6 +907,7 @@ async function warmUp() {
       .catch(e => console.warn('warm-up', e));
   }
   renderer.shadowMap.needsUpdate = true;
+  if (!survey) captureCourt();
   drawFrame();
 }
 await step(warmUp());
@@ -947,7 +1047,7 @@ addEventListener('pagehide', event => {
   observeState.disconnect();
   controls.dispose();
   photo.exit();
-  const assets = new Set([bgTex, hdr, environment, sun.shadow]);
+  const assets = new Set([bgTex, hdr, environment, sun.shadow, courtView, probes.sky.value]);
   const material = m => {
     if (!m || assets.has(m)) return;
     assets.add(m);

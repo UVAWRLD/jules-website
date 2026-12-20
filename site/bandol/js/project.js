@@ -99,21 +99,47 @@ function finish(kind) {
 }
 
 function palette() {
-  return {
+  const m = {
     foliage: shell(0xffffff, { vertexColors: true, side: THREE.DoubleSide, roughness: .92 }),
     spray: oliveSpray(), canal: tileMaterial(),
-    stone: pbr('stone', { sat: .86 }), concrete: pbr('concrete', { sat: .65 }),
-    oak: pbr('oak', { sat: .66 }), roof: pbr('roof'), slab: pbr('slab'), gravel: pbr('gravel'), asphalt: pbr('asphalt'),
+    stone: pbr('stone', { sat: .7, color: new THREE.Color(1.12, 1.11, 1.06) }), concrete: pbr('concrete', { sat: .65 }),
+    oak: pbr('oak', { sat: .66 }), roof: pbr('roof'), slab: pbr('slab'), gravel: pbr('gravel'), asphalt: pbr('asphalt', { color: new THREE.Color(3.66, 3.75, 3.84), roughness: .96 }),
     deck: finish('deck'), tile: finish('tile'), grid: finish('grid'),
     vinyl: shell(0xcbb9a1), paper: shell(0xf7f5ef), paint: shell(0xeee1cd),
-    locker: shell(0xc3c5c4), trim: shell(0x696e6f, { metalness: .44, roughness: .39 }),
+    locker: shell(0xc3c5c4), trim: shell(0x7a8080, { metalness: .38, roughness: .42 }),
     steel: shell(0xbabcbc, { metalness: .57, roughness: .36 }), black: shell(0x2f3133),
-    glass: shell(0xa6c6c8, { transparent: true, opacity: .32, userData: { glass: true }, depthWrite: false, roughness: .08, metalness: .3, envMapIntensity: 1.7 }),
+    glass: shell(0xa6c6c8, { transparent: true, opacity: .24, userData: { glass: true }, depthWrite: false, roughness: .08, metalness: .3, envMapIntensity: 1.7 }),
     edge: shell(0x69918e, { roughness: .23 }), porcelain: shell(0xfbf9f5, { roughness: .23 }),
     cushion: shell(0xd7c9b3), linen: shell(0xb7ab9c), rug: shell(0xc4b59e),
     wood: shell(0xc6a174), leaf: shell(0x627353),
     navy: shell(0x374a57), clay: shell(0xb16547), green: shell(0x497967)
   };
+  // Cast plaster, card, frosted glass and foliage in the scale model.
+  for (const key of ['asphalt', 'gravel', 'grid']) m[key].userData.clay = { color: [.492, .475, .433] };
+  for (const key of ['roof', 'canal']) m[key].userData.clay = { color: [.75, .665, .565] };
+  for (const key of ['leaf', 'foliage']) m[key].userData.clay = { color: [.47, .526, .411] };
+  m.trim.userData.clay = { color: [.45, .444, .436] };
+  m.deck.userData.clay = { color: [.73, .678, .585] };
+  // Reproject the one east-facing reflection capture on the windows and
+  // the thin terrace panels. Other orientations keep the environment map.
+  const capture = { value: null };
+  m.glass.userData.capture = capture;
+  m.glass.onBeforeCompile = sh => {
+    sh.uniforms.uCourtView = capture;
+    sh.fragmentShader = 'uniform sampler2D uCourtView;\n' + sh.fragmentShader;
+    sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `
+      float grazing = pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 4.0);
+      vec3 ray = inverseTransformDirection(reflect(-normalize(vViewPosition), normal), viewMatrix);
+      vec2 at = .5 + .5 * vec2(ray.z * .5, ray.y) / max(.02, ray.x);
+      float edge = 1.0 - smoothstep(.34, .495, max(abs(at.x - .5), abs(at.y - .5)));
+      float facing = abs(inverseTransformDirection(normal, viewMatrix).x);
+      float visible = smoothstep(.65, .93, facing) * smoothstep(.0, .24, ray.x) * edge * (1.0 - maquette);
+      vec3 courts = texture2D(uCourtView, at).rgb;
+      outgoingLight = mix(outgoingLight, courts * vec3(.76, .9, .96), .74 * visible);
+      diffuseColor.a = mix(diffuseColor.a + .12 * visible, .82, grazing);
+      #include <opaque_fragment>`);
+  };
+  return m;
 }
 
 function rail(g, m, a, b, y = 0) {
@@ -161,7 +187,7 @@ function walls(g, heads, m, level) {
       const solid = (part, y, h) => {
         if (h < .001) return;
         box(part, upper ? m.paper : m.paint, mid, y, 0, w, h, t);
-        if (skin) box(part, face, mid, y, outside * (t / 2 + .011), w, h, .023);
+        if (skin) box(part, face, mid, y, outside * (t / 2 + .014), w, h, .03);
       };
       if (!k) {
         solid(seg, 0, 1.02); solid(cap, 1.02, height - 1.02);
@@ -183,8 +209,19 @@ function walls(g, heads, m, level) {
       };
       frame(seg, sill, 1.02 - sill); frame(cap, Math.max(1.02, sill), top - Math.max(1.02, sill));
       box(cap, m.trim, mid, top - .052, 0, w, .052, .09);
+      if (outer && sill > 0) {
+        const ledge = sill > 1.02 ? cap : seg;
+        box(ledge, m.concrete, mid, sill - .064, outside * .137, w + .092, .063, .152, .008);
+        box(ledge, m.trim, mid, sill - .061, outside * .202, w + .068, .017, .021);
+      }
       if (sill > 0) box(sill > 1.02 ? cap : seg, m.trim, mid, sill, 0, w, .048, .14);
-      if (k !== 'win') {
+      if (outer && glazed && k !== 'win') {
+        for (const side of [-1, 1]) {
+          const x = mid + side * Math.min(w * .28, .105);
+          line(seg, m.steel, [x, .655, outside * .106], [x, 1.009, outside * .106], .016);
+          for (const y of [.703, .964]) line(seg, m.steel, [x, y, outside * .031], [x, y, outside * .105], .012);
+        }
+      } else if (k !== 'win') {
         for (const d of [-1, 1]) box(seg, m.steel, r - .135, .93, d * .06, .145, .026, .045);
       }
     }
@@ -608,11 +645,23 @@ function terrace(g, roof, m) {
     line(ramp, m.trim, [x, .878, .02], [x, .878, 4.45], .023);
     for (const z of [.02, 2.211, 4.45]) line(ramp, m.trim, [x, 0, z], [x, .878, z], .02);
   }
-  for (const x of [.463, 5.11]) box(g, m.stone, x, 0, 14.329, .312, 2.729, .352);
+  for (const x of [.463, 5.11]) box(roof, m.stone, x, 0, 14.329, .312, 2.729, .352);
   lounge(g, m, 2.764, 13.477, 2.187);
   table(g, m, 2.764, 14.346, 1.09, .503, .364);
   box(g, m.trim, .94, 0, 13.392, .4, .869, .413, .025);
   box(g, m.black, .94, .686, 13.606, .32, .104, .016);
+  // Notice case and intercom between the pier and the reception doors.
+  box(roof, m.trim, 5.937, 1.176, 13.032, 1.166, .848, .085, .018);
+  box(roof, m.navy, 5.937, 1.227, 13.08, 1.057, .742, .013);
+  for (let j = 0; j < 4; j++) {
+    box(roof, j === 2 ? m.cushion : m.paper, 5.575 + j * .241, 1.5 - j % 2 * .131, 13.094, .192, .285, .009);
+  }
+  box(roof, m.glass, 5.937, 1.22, 13.111, 1.076, .75, .008);
+  box(roof, m.trim, 6.702, 1.196, 13.013, .166, .299, .042, .008);
+  // Two shallow risers and a projecting composite nosing.
+  box(g, m.deck, 4.136, -.258, 17.139, 7.49, .132, .305);
+  box(g, m.trim, 4.136, -.152, 17.293, 7.49, .019, .012);
+  box(g, m.trim, 8.444, -.228, 16.992, 16.21, .018, .012);
   for (const x of [5.99, 11.07, 13.408, 15.464]) bistro(g, m, x, 15.596, turn);
   pot(g, m, 7.389, 16.408, .858); pot(g, m, 16.023, 13.648, .94);
   // The tiled porch remains under the roof. The freestanding aluminium pergola
@@ -625,7 +674,10 @@ function terrace(g, roof, m) {
   for (const x of [-6.19, -1.596]) for (const z of [7.717, 14.249]) box(cover, m.trim, x, 0, z, .094, 2.635, .094);
   for (const z of [7.717, 14.249]) box(cover, m.trim, -3.895, 2.614, z, 4.791, .152, .112);
   for (const x of [-6.19, -1.596]) box(cover, m.trim, x, 2.614, 10.983, .112, .152, 6.747);
-  for (let j = 0; j < 37; j++)box(cover, m.trim, -3.895, 2.651, 7.843 + j * .175, 4.52, .026, .128).rotation.x = .328;
+  for (let j = 0; j < 33; j++) {
+    const z = 7.845 + j * .196;
+    box(cover, m.steel, -3.895, 2.659, z, 4.52, .026, .113).rotation.x = -.33;
+  }
   table(g, m, -3.668, 12.137, 2.111, 1.01, .737, m.trim);
   for (let j = -1; j <= 1; j++) for (const i of [-1, 1]) chair(g, m, -3.668 + j * .642, 12.137 + i * .812, i > 0 ? PI : 0, true);
   lounge(g, m, -4.254, 8.334, 2.418);
@@ -636,7 +688,7 @@ function terrace(g, roof, m) {
   for (const x of [-7.574, -9.647, -11.726]) for (const z of [9.48, 12.768]) bistro(g, m, x, z);
   for (const z of [8.461, 13.918]) pot(g, m, -12.382, z, .91);
 }
-function lane(g, m) {
+function lane(g, heads, m) {
   slab(g, m.slab, [[.291, 6.5], [3.706, 6.5], [4.2, 5.6], [7.6, 3.55], [10.62, 3.55], [10.62, 5.3], [7.58, 5.3], [4.63, 7.06], [5, 8.54], [.291, 8.54]], 0, .201);
   box(g, m.slab, -.687, -.26, 7.261, 1.961, .26, 2.557);
   const incline = group(g, -1.667, 0, 6.69);
@@ -644,9 +696,9 @@ function lane(g, m) {
   box(incline, m.slab, -2.19, -.08, 0, 4.38, .08, 1.402);
   for (const x of [1.44, 3.861, 7.302]) {
     const z = x > 5 ? 5.034 : 8.224;
-    box(g, m.trim, x, 1.979, z, 1.074, .601, .379);
-    for (let j = 0; j < 7; j++)box(g, m.steel, x, 2.016 + j * .079, z - .205, 1.011, .028, .108).rotation.x = .366;
-    line(g, m.trim, [x + .43, 2.004, z], [x + .43, .059, z], .019);
+    box(heads, m.trim, x, 1.979, z, 1.074, .601, .379);
+    for (let j = 0; j < 7; j++)box(heads, m.steel, x, 2.016 + j * .079, z - .205, 1.011, .028, .108).rotation.x = .366;
+    line(heads, m.trim, [x + .43, 2.004, z], [x + .43, .059, z], .019);
   }
   for (const [x, z] of [[1, 5.996], [3.54, 6.052], [7.632, 3.041]]) pot(g, m, x, z, .74, -.213);
   box(g, m.gravel, 17.991, -.245, 6.237, 2.64, .052, 12.286);
@@ -729,6 +781,11 @@ function roofs(g, up, m) {
   box(r, m.roof, 0, 0, 0, 6.831, .134, 6.55);
   box(r, m.wood, 0, -.032, 0, 6.831, .036, 6.55);
   tiles(r, 6.831, 6.55, .131);
+  box(r, m.oak, 0, -.163, 3.209, 6.821, .17, .114);
+  for (const x of [-.944, 1.632, 2.884]) {
+    box(r, m.trim, x, -.112, 3.275, .16, .114, .071);
+    box(r, m.porcelain, x, -.098, 3.313, .131, .079, .011);
+  }
   for (let j = 0; j < 10; j++)box(r, m.wood, -3.155 + j * .701, -.147, 0, .085, .127, 6.59);
   // Close the tapering gap between the level lintels and the sloping timber soffit.
   box(g, m.concrete, 2.654, 2.936, 8.54, 4.999, .498, .292);
@@ -744,10 +801,25 @@ function roofs(g, up, m) {
   label(up, 10.593, 2.12, 12.995, 3.85, 1.03, null);
   label(up, 10.593, 1.342, 12.995, 3.64, .261, 'TC BANDOL TENNIS PADEL');
   // The entry photo shows a narrow canopy and exposed grey rainwater pipes.
-  box(g, m.concrete, 12.962, 2.506, 13.423, 2.177, .125, 1.029);
+  const awning = group(g, 13.73, 2.657, 12.985);
+  awning.rotation.x = .16;
+  box(awning, m.linen, 0, -.031, .57, 3.986, .051, 1.14);
+  box(awning, m.trim, 0, -.057, 1.113, 4.016, .042, .055);
+  for (const x of [-1.89, 1.89]) {
+    line(awning, m.steel, [x, -.331, -.053], [x, -.055, 1.09], .019);
+  }
+  for (let i = 0; i < 24; i++) {
+    const x = -1.913 + i * .1663;
+    box(awning, m.linen, x, -.125, 1.141, .1663, .111, .02);
+    disc(awning, m.linen, x, -.113, 1.136, .083, .021, .083, 12).rotation.x = turn;
+  }
   for (const x of [5.512, 15.964]) {
     line(g, m.trim, [x, 0, 13.033], [x, 2.959, 13.033], .041);
     line(up, m.trim, [x, -.141, 13.033], [x, 2.918, 13.033], .041);
+    for (const y of [.37, 2.45]) {
+      disc(g, m.steel, x, y, 13.033, .048, .043);
+      disc(up, m.steel, x, y, 13.033, .048, .043);
+    }
   }
 }
 
@@ -799,10 +871,14 @@ export function buildProject(props, groundAt) {
   upperDeck(upper, m);
   // Cover the photographic footprint of the old terrace and forecourt.
   slab(plan, m.asphalt, [[16.6, 12.86], [17.1, 20.7], [1, 21.56], [-8, 19.4], [-20.39, 16.91], [-20.39, 11.13], [-12.77, 12.8], [.3, 12.8]], -.245, .045);
-  landscape(root, groundAt, m, box, line, disc, add);
+  const gardenCrown = group(root);
+  landscape(root, groundAt, m, box, line, disc, add, gardenCrown);
+  // The ivy uses site coordinates. Keep its world transform when lifting
+  // the upper portion of the façade for the ground-floor plan.
+  roofsGroup.attach(gardenCrown);
   terrace(plan, roofsGroup, m);
-  lane(plan, m);
+  lane(plan, roofsGroup, m);
   parking(plan, m, props);
   kiosk(plan, m, groundAt(35.42, 40) - FINISH);
-  return { root, roofs: roofsGroup, interior, upper, upRoof, upperInterior };
+  return { root, roofs: roofsGroup, interior, upper, upRoof, upperInterior, glass: m.glass };
 }

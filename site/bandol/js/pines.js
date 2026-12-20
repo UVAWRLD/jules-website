@@ -89,7 +89,7 @@ function taperedTube(points, r0, r1, radial = 7, vScale = 8) {
   const row = radial + 1;
   for (let i = 0; i < seg; i++) for (let k = 0; k < radial; k++) {
     const a = i * row + k, b = a + 1, c = a + row, d = c + 1;
-    idx.push(a, c, b, b, c, d);
+    idx.push(a, b, c, b, d, c);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -145,15 +145,15 @@ function card(out, p, n, size, centre, ao) {
 // to ~0.6, a fan of thin limbs rising into a wide, flat-bottomed, softly domed crown.
 function pineVariant() {
   const bend = new THREE.Vector3((rnd() - 0.5) * 0.14, 0, (rnd() - 0.5) * 0.14);
-  const fork = 0.56 + rnd() * 0.1;
+  const fork = 0.44 + rnd() * 0.16;
   const pts = [0, 0.2, 0.4, fork].map((t, i) => new THREE.Vector3(
     bend.x * Math.sin(t * 2.6) + (i ? (rnd() - 0.5) * 0.012 : 0), t,
     bend.z * Math.sin(t * 2.6) + (i ? (rnd() - 0.5) * 0.012 : 0)));
   const wood = [taperedTube(pts, 0.02, 0.012, 9)];
   const top = pts[pts.length - 1];
   const R = 0.29 + rnd() * 0.08;          // crown radius
-  const yb = fork + 0.14 + rnd() * 0.04;  // crown underside
-  const th = 0.12 + rnd() * 0.04;         // crown thickness at the centre
+  const yb = fork + 0.19 + rnd() * 0.058;  // crown underside
+  const th = 0.148 + rnd() * 0.067;         // crown thickness at the centre
   const cx = top.x + (rnd() - 0.5) * 0.04, cz = top.z + (rnd() - 0.5) * 0.04;
   const limbs = 6 + Math.floor(rnd() * 4);
   for (let i = 0; i < limbs; i++) {
@@ -172,13 +172,15 @@ function pineVariant() {
   // needle cards: clumps over a lens (flat underside, gentle dome), drooping a little at the rim
   const out = { pos: [], nor: [], uv: [], col: [], idx: [] };
   const centre = new THREE.Vector3(cx, yb + th * 0.2, cz);
+  const viPhase = bend.x * 80;
   const n = 70 + Math.floor(rnd() * 20);
   const p = new THREE.Vector3(), nn = new THREE.Vector3();
   for (let i = 0; i < n; i++) {
     const a = rnd() * Math.PI * 2, d = Math.pow(rnd(), 0.42) * R * 1.02;
     const u = d / R, dome = Math.sqrt(Math.max(0, 1 - u * u));
     const r = 0.055 + rnd() * 0.04;
-    const yTop = yb + dome * th * (0.75 + rnd() * 0.35) - (u > 0.85 ? rnd() * 0.04 : 0);
+    const tuft = .048 * Math.sin(a * 4 + viPhase) * u + .024 * Math.cos(a * 7 - viPhase);
+    const yTop = yb + tuft + dome * th * (0.75 + rnd() * 0.35) - (u > 0.85 ? rnd() * 0.04 : 0);
     // a top card, plus a tilted card or two hanging below it to fill the side silhouette
     const layers = u > 0.6 ? 3 : 2;
     for (let L = 0; L < layers; L++) {
@@ -204,7 +206,7 @@ function pineVariant() {
 // Dither trees away when the camera is inside them (relies on reveal.js's world-position varying).
 const FADE = `#include <clipping_planes_fragment>
   { float cd = distance(vRevealW, cameraPosition);
-    float k = smoothstep(7.0, 16.0, cd);
+    float k = smoothstep(2.8, 6.6, cd);
     if (k < 1.0 && fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) > k) discard; }`;
 function fading(mat, key, extra) {
   mat.onBeforeCompile = (sh) => {
@@ -249,7 +251,7 @@ export async function buildPines(img, { minX, minZ, W, D, heightAt, avoid = () =
   // Retained pines on the plan, shared by both variants. Their trunks sit just
   // beyond the finished deck and paving, inside the orthophoto exclusion zone.
   for (const [x, z] of [[.31, 16.47], [.63, 21.44], [-.48, 25.93], [4.73, 28.86],
-    [-16, 2.3], [-21, -7], [-24, 12], [-16, -12.8], [-9.8, 16.2], [-18, 21.4]]) {
+    [-18.2, 6.6], [-20.3, -10.8], [-24, 12], [-16, -12.8], [-9.8, 16.2], [-18, 21.4]]) {
     spots.push([CLUB.x + x, CLUB.z + z]);
   }
 
@@ -259,10 +261,10 @@ export async function buildPines(img, { minX, minZ, W, D, heightAt, avoid = () =
   [bark, barkN].forEach((t) => { t.wrapS = t.wrapT = THREE.RepeatWrapping; });
   const tuft = await tuftTexture();
 
-  const woodMat = fading(new THREE.MeshStandardMaterial({ map: bark, normalMap: barkN, color: 0xc9b6a2, roughness: 0.95, vertexColors: true }), 'pine-wood');
-  woodMat.userData.clay = { color: [0.82, 0.8, 0.76], amt: 0.85 };
+  const woodMat = fading(new THREE.MeshStandardMaterial({ map: bark, normalMap: barkN, color: new THREE.Color(1.61, 1.44, 1.28), roughness: 0.95, vertexColors: true }), 'pine-wood');
+  woodMat.userData.clay = { color: [.49, .447, .375], amt: .94 };
   const coreMat = fading(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }), 'pine-core');
-  coreMat.userData.clay = { color: [0.74, 0.79, 0.7], amt: 0.82 };
+  coreMat.userData.clay = { color: [.418, .456, .379], amt: .95 };
   const leafMat = fading(new THREE.MeshStandardMaterial({
     map: tuft, vertexColors: true, color: new THREE.Color(1.35, 1.45, 1.15), roughness: 0.8, alphaTest: 0.4,
     side: THREE.DoubleSide, alphaToCoverage: true,
@@ -271,7 +273,7 @@ export async function buildPines(img, { minX, minZ, W, D, heightAt, avoid = () =
     sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>',
       'float faceDirection = gl_FrontFacing ? 1.0 : -1.0;\nvec3 normal = normalize( vNormal );\nvec3 nonPerturbedNormal = normal;');
   });
-  leafMat.userData.clay = { color: [0.78, 0.83, 0.74], amt: 0.82 };
+  leafMat.userData.clay = { color: [.58, .621, .512], amt: .94 };
   const leafDepth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: tuft, alphaTest: 0.4, side: THREE.DoubleSide });
 
   const variants = Array.from({ length: 6 }, pineVariant);

@@ -24,7 +24,7 @@ function signature(o, key) {
     const at = g.attributes[n];
     return `${n}:${at.itemSize}:${at.normalized ? 1 : 0}:${at.array.constructor.name}`;
   });
-  return [key, g.index ? 'i' : 'n', a.join(','), o.castShadow ? 1 : 0, o.receiveShadow ? 1 : 0,
+  return [key, a.join(','), o.castShadow ? 1 : 0, o.receiveShadow ? 1 : 0,
     o.renderOrder, o.frustumCulled ? 1 : 0, o.layers.mask, JSON.stringify(o.userData)].join('|');
 }
 
@@ -105,10 +105,19 @@ export function mergeStatic(root, keep = []) {
         list.forEach((o, i) => m.setMatrixAt(i, tmp.multiplyMatrices(inv, o.matrixWorld)));
       } else {
         const tint = list.some(o => o.material !== mat);
+        const indexed = list.some(o => o.geometry.index);
         const geos = list.map(o => {
           const g = o.geometry.clone();
           for (const n of Object.keys(g.attributes)) if (g.attributes[n].isInterleavedBufferAttribute) g.attributes[n] = g.attributes[n].clone();
           g.morphAttributes = {};
+          // Extrusions and rounded profiles can share a draw with indexed
+          // boxes. Add an identity index only for mixed batches.
+          if (indexed && !g.index) {
+            const n = g.attributes.position.count;
+            const index = n > 65535 ? new Uint32Array(n) : new Uint16Array(n);
+            for (let i = 0; i < n; i++) index[i] = i;
+            g.setIndex(new THREE.BufferAttribute(index, 1));
+          }
           if (tint) {
             const data = new Float32Array(3 * g.attributes.position.count);
             for (let j = 0; j < data.length; j += 3) o.material.color.toArray(data, j);

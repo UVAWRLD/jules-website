@@ -15,8 +15,8 @@ import * as THREE from 'three';
 //   relief   strength of the normal map (default 1)
 //   hi       has 2048 px colour and normal maps in hi/, shared by all devices
 const SETS = {
-  stone:      { id: 'stone', relief: 1.8, hi: true, metres: 2.0 },
-  concrete:   { id: 'concrete', relief: 1.5, hi: true, metres: 2.4, scatter: [0.25, 0.25] },
+  stone:      { id: 'stone', relief: 2.16, hi: true, metres: 2.0 },
+  concrete:   { id: 'concrete', relief: 1.65, hi: true, metres: 2.4, scatter: [0.25, 0.25] },
   crepi:      { id: 'crepi', relief: 1.4, metres: 2.0, detail: true, scatter: [0, 0], weather: 1.3 },
   render:     { id: 'render', relief: 1.3, metres: 1.5, detail: true, scatter: [0, 0], weather: 1.2 },
   alu:        { id: 'alu', metres: 1.0, weather: 0.35 },
@@ -90,6 +90,7 @@ function fragHeader(s) {
   varying vec3 vPbrN;
   uniform float uGround;
   ${NOISE}
+  ${s.id === 'stone' ? 'vec2 jointOffset = vec2(0.0); float jointLight = 1.0;' : ''}
   float pBoardId = 0.0;
   vec2 pOffA = vec2(0.0), pOffB = vec2(0.0);
   float pW = 0.0;
@@ -107,6 +108,7 @@ function fragHeader(s) {
   }
   vec4 pbrTex(sampler2D t, vec2 uv) {
     vec2 dx = dFdx(uv), dy = dFdy(uv);
+    ${s.id === 'stone' ? 'uv += jointOffset;' : ''}
     ${nb ? 'uv.x += pH1(pBoardId * 1.37 + 0.5) * 7.0;' : ''}
     ${s.scatter ? 'return mix(textureGrad(t, uv + pOffA, dx, dy), textureGrad(t, uv + pOffB, dx, dy), pW);' : 'return textureGrad(t, uv, dx, dy);'}
   }
@@ -155,6 +157,23 @@ export function pbr(key, { sat = 1, ...opts } = {}) {
     map: s.map, normalMap: s.normalMap, roughnessMap: s.orm, aoMap: s.orm, aoMapIntensity: 1,
     normalScale: new THREE.Vector2(set.relief ?? 1, set.relief ?? 1), roughness: 1, metalness: 0, ...opts,
   });
+  // The R channel of the packed AO map follows the recessed lime joints.
+  // Project up to 16 mm into the bed, in the actual UV basis of each return.
+  // Fade to a filtered normal at distance and at very grazing angles.
+  const stone = key === 'stone' ? `
+    vec2 du = dFdx(vMapUv), dv = dFdy(vMapUv);
+    float weight = 1.0 - smoothstep(.006, .021, max(length(du), length(dv)));
+    mat3 basis = getTangentFrame(-vViewPosition, normalize(vNormal), vMapUv);
+    if (weight > 0.0) {
+      vec3 eye = normalize(vViewPosition);
+      vec3 tangentEye = eye * basis;
+      vec2 travel = -.008 * weight * tangentEye.xy / max(.45, abs(tangentEye.z));
+      float cavity = 1.0 - smoothstep(.51, .985, textureGrad(aoMap, vMapUv, du, dv).r);
+      float side = 1.0 - smoothstep(.51, .985, textureGrad(aoMap, vMapUv + travel * cavity, du, dv).r);
+      jointOffset = travel * mix(cavity, side, .47);
+      jointLight = 1.0 - .37 * side * weight;
+    }
+  ` : '';
   const satCode = sat < 1 ? `diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114))), diffuseColor.rgb, ${sat.toFixed(2)});` : '';
   const boardCode = set.boards ? `{ float h = pH1(pBoardId * 7.31 + 3.0), h2 = pH1(pBoardId * 2.13 + 9.0);
       diffuseColor.rgb *= (0.86 + 0.24 * h) * mix(vec3(1.0), vec3(1.04, 0.97, 0.9), h2 * 0.8); }` : '';
@@ -167,7 +186,7 @@ export function pbr(key, { sat = 1, ...opts } = {}) {
     let fs = sh.fragmentShader;
     for (const c of CHUNKS) fs = fs.replace(`#include <${c}>`, swap(THREE.ShaderChunk[c]));
     fs = fs
-      .replace('void main() {', fragHeader(set) + '\nvoid main() {\n  pbrSetup(vMapUv);')
+      .replace('void main() {', fragHeader(set) + '\nvoid main() {\n  pbrSetup(vMapUv);' + stone)
       .replace('diffuseColor *= sampledDiffuseColor;', `diffuseColor *= sampledDiffuseColor;
         // slow large-scale variation of the colour, so a wall never shows the same tile twice
         { vec3 avg = textureLod(map, vec2(0.5), 12.0).rgb;
@@ -175,6 +194,7 @@ export function pbr(key, { sat = 1, ...opts } = {}) {
           vec3 low2 = texture2D(map, vMapUv.yx * 0.061 + vec2(0.71, 0.29)).rgb;
           float v = dot(low + low2 - 2.0 * avg, vec3(0.333));
           diffuseColor.rgb *= clamp(1.0 + 0.55 * v, 0.84, 1.16); }
+        ${stone ? 'diffuseColor.rgb *= jointLight;' : ''}
         ${boardCode}
         ${satCode}
         pbrWeather(diffuseColor.rgb, ${f(weather)}, ${f(grey)});`)

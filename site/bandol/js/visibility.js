@@ -60,6 +60,9 @@ function grove(parts) {
     mesh.geometry.computeBoundingBox();
     box.union(mesh.geometry.boundingBox);
     mesh.computeBoundingSphere(); // always encloses the full grove
+    // Trunk, canopy and needles always share the same visible instances.
+    // All three VAOs can read the same attribute and upload it just once.
+    mesh.instanceMatrix = first.instanceMatrix;
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   }
   const trees = Array.from({ length: first.count }, (_, i) => {
@@ -77,11 +80,11 @@ function grove(parts) {
     for (const tree of trees) if (tree.visible) {
       first.instanceMatrix.array.set(source.subarray(tree.start, tree.start + 16), count++ * 16);
     }
-    for (const mesh of parts) {
-      mesh.count = count;
-      if (mesh !== first) mesh.instanceMatrix.array.set(first.instanceMatrix.array);
-      mesh.instanceMatrix.needsUpdate = true;
-    }
+    for (const mesh of parts) mesh.count = count;
+    if (!count) return;
+    first.instanceMatrix.clearUpdateRanges();
+    first.instanceMatrix.addUpdateRange(0, count * 16);
+    first.instanceMatrix.needsUpdate = true;
   };
 }
 

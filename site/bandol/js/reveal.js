@@ -22,6 +22,28 @@ const VERT_BODY = `
 `;
 const FRAG_DECL = 'varying vec3 vRevealW;\nuniform float uSolid;\nuniform float uWire;\nuniform vec2 uCenter;\nuniform vec3 uGlow;\nuniform float uClay;\nuniform float uReal;\nuniform vec4 uCut;\n';
 
+// Sky visibility baked from opaque project geometry. Probe coordinates
+// cover [-10,14] × [0,9] × [-13,27] in club-local metres.
+export const probes = { sky: { value: null }, origin: { value: new THREE.Vector3() }, strength: { value: 1 } };
+function lightField(sh) {
+  Object.assign(sh.uniforms, { uProbe: probes.sky, uOrigin: probes.origin, uOcclusion: probes.strength });
+  sh.fragmentShader = `uniform highp sampler3D uProbe;
+    uniform vec3 uOrigin;
+    uniform float uOcclusion;
+  ` + sh.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+    {
+      vec3 nW = inverseTransformDirection(nonPerturbedNormal, viewMatrix);
+      vec3 p = vRevealW - uOrigin + .205 * nW;
+      vec3 uvw = (p + vec3(10., 0., 13.)) / vec3(24., 9., 40.);
+      vec3 edge = min(uvw, 1.0 - uvw) * vec3(24., 9., 40.);
+      float fade = smoothstep(0., 1.3, min(edge.x, edge.z)) * smoothstep(0., 1., 9. - p.y);
+      float blocked = (1.0 - texture(uProbe, uvw).r) * fade * uOcclusion;
+      // Warm, diffuse bounce and a little less sky in sheltered reflections.
+      reflectedLight.indirectDiffuse *= 1.0 - blocked * vec3(.66, .72, .78);
+      reflectedLight.indirectSpecular *= 1.0 - .66 * blocked;
+    }`);
+}
+
 function inject(sh, fragCode, fragEnd, clayCode = '') {
   Object.assign(sh.uniforms, { uSolid: reveal.uSolid, uWire: reveal.uWire, uCenter: reveal.uCenter, uGlow: reveal.uGlow, uClay: reveal.uClay, uReal: reveal.uReal, uCut: reveal.uCut });
   if (clayCode) sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n' + clayCode);
@@ -32,8 +54,10 @@ function inject(sh, fragCode, fragEnd, clayCode = '') {
 }
 
 const SOLID_FRAG = `float rd = distance(vRevealW.xz, uCenter); if (rd > uSolid) discard;`;
-const SOLID_END = `{ float rd2 = distance(vRevealW.xz, uCenter); float e = smoothstep(uSolid - 5.0, uSolid, rd2) * step(uSolid, 9000.0);
+const GLOW = `{ float rd2 = distance(vRevealW.xz, uCenter); float e = smoothstep(uSolid - 5.0, uSolid, rd2) * step(uSolid, 9000.0);
   gl_FragColor.rgb = mix(gl_FragColor.rgb, uGlow, e * 0.35);
+}`;
+const SECTION = `{
   // the Existant/Projet cut, drawn like a section on a plan: one hairline pen stroke where the
   // plane meets every surface, and a fine dashed construction line a little ahead of it
   if (uCut.z != 0.0) {
@@ -44,6 +68,7 @@ const SOLID_END = `{ float rd2 = distance(vRevealW.xz, uCenter); float e = smoot
     float ink = (1.0 - smoothstep(0.35 * fw, 1.1 * fw, abs(sx))) * reach;
     gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.13, 0.12, 0.11), max(ink, lead * 0.4));
   } }`;
+const SOLID_END = GLOW + SECTION;
 // Behind the line, the new club house comes in as white model first; its own colours follow a few metres behind.
 const FRESH = `if (uCut.z != 0.0) {
   float sxf = (vRevealW.x - uCut.x) * sign(uCut.z);
@@ -56,13 +81,28 @@ export function patchSolid(material, survey = true) {
   material.userData.revealed = true;
   const prev = material.onBeforeCompile;
   const prevKey = material.customProgramCacheKey?.() ?? '';
-  // Maquette look: each material says how far it turns to clay (club house: not at all).
-  const { color = [0.93, 0.92, 0.89], amt = 1 } = material.userData.clay || {};
+  const { color = [.86, .835, .79], amt = 1 } = material.userData.clay || {};
   const v = (x) => x.toFixed(3);
-  const clay = (amt > 0 ? `diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${color.map(v).join(',')}), uClay * smoothstep(uReal - 30.0, uReal, distance(vRevealW.xz, uCenter)) * ${v(amt)});` : '')
+  const clay = (amt > 0 ? `float maquette = uClay${survey ? ' * smoothstep(uReal - 30.0, uReal, distance(vRevealW.xz, uCenter))' : ''};
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${color.map(v).join(',')}), maquette * ${v(amt)});` : '')
     + (material.userData.fresh ? FRESH : '');
-  material.onBeforeCompile = (sh, r) => { prev?.call(material, sh, r); inject(sh, survey ? SOLID_FRAG : '', SOLID_END, clay); };
-  material.customProgramCacheKey = () => 'reveal2|' + survey + '|' + prevKey + '|' + (prev ? prev.toString().length : 0) + '|' + clay;
+  // The opening glow only runs on the optional survey flight. Once built,
+  // only the Existant/Projet section line can affect the finished image.
+  const end = survey ? SOLID_END : SECTION;
+  const lit = !!(material.isMeshStandardMaterial && material.userData.probes && probes.sky.value);
+  material.onBeforeCompile = (sh, r) => {
+    prev?.call(material, sh, r);
+    inject(sh, survey ? SOLID_FRAG : '', end, clay);
+    if (material.isMeshStandardMaterial && amt > 0) {
+      sh.fragmentShader = sh.fragmentShader.replace('#include <lights_physical_fragment>', `
+        metalnessFactor *= 1.0 - maquette;
+        roughnessFactor = mix(roughnessFactor, .86, maquette);
+        normal = normalize(mix(normal, nonPerturbedNormal, maquette * .76));
+        #include <lights_physical_fragment>`);
+    }
+    if (lit) lightField(sh);
+  };
+  material.customProgramCacheKey = () => 'reveal3|' + survey + '|' + prevKey + '|' + lit + '|' + clay;
   material.needsUpdate = true;
 }
 
