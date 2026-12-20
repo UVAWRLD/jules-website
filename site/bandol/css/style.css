@@ -144,6 +144,12 @@ body.clay .co-dot { box-shadow: 0 0 0 3px rgb(255 255 255 / .5); }
 /* Réel: the photo-real scene is busier, so the pale greys step darker (colour only) */
 body.look-real #intro .lede span, body.look-real #intro .micro, body.look-real .meta, body.look-real .look button { color: var(--ink-2); }
 body.look-real #coords, body.look-real .look button.active { color: var(--ink); }
+body.look-real .meta { text-shadow: 0 0 6px #fff, 0 0 2px #fff; }
+body.look-real .look { background: rgb(248 246 241 / .83); }
+body.look-real #intro::before {
+  background: radial-gradient(ellipse 60% 55% at 38% 52%, #faf7f2f7 12%, #faf7f2df 48%, transparent 84%);
+}
+body.look-real #intro .cta { color: #fff; background: #a73c19; }
 
 /* --- Intro ----------------------------------------------------------------- */
 #intro {

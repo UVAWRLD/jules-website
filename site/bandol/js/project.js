@@ -2,8 +2,9 @@
 // x points north, z points east. Rotate the whole drawing once at the site origin.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { pbr } from './materials.js';
-import { scooter } from './geo.js';
+import { landscape, oliveSpray } from './landscape.js';
+import { pbr, tileMaterial } from './materials.js';
+import { scooter, channels } from './geo.js';
 import { PLAN_ORIGIN } from './config.js';
 import { FLOORS, RDC_FOOT, R1_FOOT } from './plan-data.js';
 
@@ -94,21 +95,23 @@ function finish(kind) {
   map.wrapS = map.wrapT = THREE.RepeatWrapping;
   map.repeat.setScalar(board ? 1 / 1.8 : paving ? 1 / 1.5 : 1 / 2.4);
   map.anisotropy = 8;
-  return shell(0xffffff, { map });
+  return shell(0xffffff, { map, bumpMap: map, bumpScale: board ? .007 : .012, roughness: board ? .63 : .79 });
 }
 
 function palette() {
   return {
+    foliage: shell(0xffffff, { vertexColors: true, side: THREE.DoubleSide, roughness: .92 }),
+    spray: oliveSpray(), canal: tileMaterial(),
     stone: pbr('stone', { sat: .86 }), concrete: pbr('concrete', { sat: .65 }),
     oak: pbr('oak', { sat: .66 }), roof: pbr('roof'), slab: pbr('slab'), gravel: pbr('gravel'), asphalt: pbr('asphalt'),
     deck: finish('deck'), tile: finish('tile'), grid: finish('grid'),
     vinyl: shell(0xcbb9a1), paper: shell(0xf7f5ef), paint: shell(0xeee1cd),
     locker: shell(0xc3c5c4), trim: shell(0x696e6f, { metalness: .44, roughness: .39 }),
     steel: shell(0xbabcbc, { metalness: .57, roughness: .36 }), black: shell(0x2f3133),
-    glass: shell(0xb2d1d5, { transparent: true, opacity: .25, userData: { glass: true }, depthWrite: false, roughness: .08, metalness: .3, envMapIntensity: 1.7 }),
-    edge: shell(0x8aa5a4, { roughness: .23 }), porcelain: shell(0xfbf9f5, { roughness: .23 }),
+    glass: shell(0xa6c6c8, { transparent: true, opacity: .32, userData: { glass: true }, depthWrite: false, roughness: .08, metalness: .3, envMapIntensity: 1.7 }),
+    edge: shell(0x69918e, { roughness: .23 }), porcelain: shell(0xfbf9f5, { roughness: .23 }),
     cushion: shell(0xd7c9b3), linen: shell(0xb7ab9c), rug: shell(0xc4b59e),
-    wood: shell(0xc6a174), leaf: shell(0x627353), sage: shell(0x889065),
+    wood: shell(0xc6a174), leaf: shell(0x627353),
     navy: shell(0x374a57), clay: shell(0xb16547), green: shell(0x497967)
   };
 }
@@ -120,8 +123,8 @@ function rail(g, m, a, b, y = 0) {
   for (let i = 0; i < n; i++) {
     const x = w * (i + .5);
     box(r, m.glass, x, .09, 0, w - .013, .98, .014);
-    box(r, m.edge, x, 1.066, 0, w - .013, .005, .016);
-    box(r, m.edge, x - w / 2 + .006, .09, 0, .004, .98, .014);
+    box(r, m.edge, x, 1.066, 0, w - .013, .013, .018);
+    box(r, m.edge, x - w / 2 + .006, .09, 0, .009, .98, .014);
   }
 }
 
@@ -215,6 +218,16 @@ function label(g, x, y, z, w, h, text, angle = 0, ink = '#333433') {
       const ch = cv.height * .94, pw = 980 - ch, phh = pw * ph.naturalHeight / ph.naturalWidth;
       ctx.clearRect(0, 0, 1024, cv.height);
       ctx.drawImage(crest, 5, 5, ch, ch);
+      // The round badge has opaque white lettering. Preserve its negative space
+      // when rendering both club marks as dark aluminium cut-outs.
+      const badge = ctx.getImageData(0, 0, cv.height, cv.height);
+      if (badge) {
+        const pixels = badge.data;
+        for (let i = 0; i < pixels.length; i += 4) {
+          pixels[i + 3] *= 1 - THREE.MathUtils.smoothstep(pixels[i], 85, 180);
+        }
+        ctx.putImageData(badge, 0, 0);
+      }
       ctx.drawImage(ph, 1020 - pw, (cv.height - phh) / 2, pw, phh);
       ctx.globalCompositeOperation = 'source-in';
       ctx.fillStyle = '#353636'; ctx.fillRect(0, 0, 1024, cv.height);
@@ -235,8 +248,7 @@ function pot(g, m, x, z, s = 1, y = 0) {
   for (let j = 0; j < 11; j++) {
     const a = j * 2.4, h = .94 + .055 * j, dx = .26 * Math.cos(a), dz = .26 * Math.sin(a);
     line(p, m.wood, [.02, .73, 0], [dx, h, dz], .012);
-    const bush = add(p, new THREE.IcosahedronGeometry(.215, 0), j % 3 ? m.leaf : m.sage, dx, h, dz, a);
-    bush.scale.set(1.13, 1.3, .91);
+    add(p, m.spray, m.foliage, dx, h, dz, a);
   }
 }
 function table(g, m, x, z, w, d, h = .75, mat = m.oak) {
@@ -677,6 +689,15 @@ function kiosk(g, m, ground) {
 
 // Two intersecting canal-tile roofs. Keep the lower eaves over the existing porch.
 function roofs(g, up, m) {
+  const upNormal = new THREE.Vector3(0, 1, 0);
+  function tiles(parent, depth, length, height) {
+    const count = Math.ceil(depth / .234);
+    const segments = Array.from({ length: count }, (_, i) => {
+      const x = (i + .5) * depth / count - depth / 2;
+      return [new THREE.Vector3(x, height, -length / 2), new THREE.Vector3(x, height, length / 2), upNormal];
+    });
+    parent.add(channels(segments, m.canal, { r: .064 }));
+  }
   function pitch(parent, x0, x1, z0, z1, eave, rise) {
     const cx = (x0 + x1) / 2, span = (x1 - x0) / 2, depth = z1 - z0, mid = (z0 + z1) / 2;
     const slope = Math.atan2(rise, span), length = Math.hypot(span, rise);
@@ -686,11 +707,7 @@ function roofs(g, up, m) {
       const plane = group(half, 0, 0, 0, turn);
       box(plane, m.roof, 0, -.126, 0, depth, .126, length + .06);
       box(plane, m.wood, 0, -.158, 0, depth, .032, length);
-      const count = Math.ceil(depth / .234);
-      for (let i = 0; i < count; i++) {
-        const at = (i + .5) * depth / count - depth / 2;
-        line(plane, m.clay, [at, .006, -length / 2], [at, .006, length / 2], .055);
-      }
+      tiles(plane, depth, length, .006);
       for (let i = 0; i < Math.ceil(depth / .68); i++)
         box(half, m.wood, 0, -.24, z0 + .286 + i * .68 - mid, length, .105, .072);
     }
@@ -711,7 +728,7 @@ function roofs(g, up, m) {
   r.rotation.x = .134;
   box(r, m.roof, 0, 0, 0, 6.831, .134, 6.55);
   box(r, m.wood, 0, -.032, 0, 6.831, .036, 6.55);
-  for (let j = 0; j < 29; j++)line(r, m.clay, [-3.287 + j * .235, .131, -3.267], [-3.287 + j * .235, .131, 3.267], .055);
+  tiles(r, 6.831, 6.55, .131);
   for (let j = 0; j < 10; j++)box(r, m.wood, -3.155 + j * .701, -.147, 0, .085, .127, 6.59);
   // Close the tapering gap between the level lintels and the sloping timber soffit.
   box(g, m.concrete, 2.654, 2.936, 8.54, 4.999, .498, .292);
@@ -782,6 +799,7 @@ export function buildProject(props, groundAt) {
   upperDeck(upper, m);
   // Cover the photographic footprint of the old terrace and forecourt.
   slab(plan, m.asphalt, [[16.6, 12.86], [17.1, 20.7], [1, 21.56], [-8, 19.4], [-20.39, 16.91], [-20.39, 11.13], [-12.77, 12.8], [.3, 12.8]], -.245, .045);
+  landscape(root, groundAt, m, box, line, disc, add);
   terrace(plan, roofsGroup, m);
   lane(plan, m);
   parking(plan, m, props);

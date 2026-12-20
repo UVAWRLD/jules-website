@@ -248,7 +248,8 @@ export async function buildPines(img, { minX, minZ, W, D, heightAt, avoid = () =
 
   // Retained pines on the plan, shared by both variants. Their trunks sit just
   // beyond the finished deck and paving, inside the orthophoto exclusion zone.
-  for (const [x, z] of [[.31, 16.47], [.63, 21.44], [-.48, 25.93], [4.73, 28.86]]) {
+  for (const [x, z] of [[.31, 16.47], [.63, 21.44], [-.48, 25.93], [4.73, 28.86],
+    [-16, 2.3], [-21, -7], [-24, 12], [-16, -12.8], [-9.8, 16.2], [-18, 21.4]]) {
     spots.push([CLUB.x + x, CLUB.z + z]);
   }
 

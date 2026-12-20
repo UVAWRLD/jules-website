@@ -25,8 +25,11 @@ import { createPhotoMode } from './photo.js';
 import { mergeStatic } from './merge.js';
 
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const mobile = innerWidth <= 720;
-const survey = !reduced && new URLSearchParams(location.search).has('survey');
+const params = new URLSearchParams(location.search);
+const measure = params.has('bench');
+const fixedBench = measure && params.has('hd');
+const mobile = !fixedBench && innerWidth <= 720;
+const survey = !measure && !reduced && new URLSearchParams(location.search).has('survey');
 const $ = (s) => document.querySelector(s);
 
 // --- Renderer, scene, camera --------------------------------------------------
@@ -370,6 +373,7 @@ function adaptResolution(dt, now) {
   renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight);
 }
 function tick() {
+  if (bench && !bench.start(tick)) return;
   const dt = clock.getDelta();
   const now = performance.now();
   if (!match) updateCourtSound(now);
@@ -434,11 +438,12 @@ function tick() {
   // Diorama blur by distance
   {
     const d = camera.position.distanceTo(controls.target);
+    if (measure) tiltIn = 1;
     tiltIn += ((intro ? 0 : 1) - tiltIn) * Math.min(1, dt * 0.8); // keep the dot survey sharp, then ease the diorama blur in
     const k = THREE.MathUtils.smoothstep(d, 50 * LENS, 260 * LENS) * (reduced || match ? 0 : 1) * tiltIn;
     tiltH.enabled = tiltV.enabled = k > 0.02;
-    tiltH.uniforms.h.value = (2.6 * k) / innerWidth;
-    tiltV.uniforms.v.value = (2.6 * k) / innerHeight;
+    tiltH.uniforms.h.value = (2.6 * k) / (fixedBench ? 1280 : innerWidth);
+    tiltV.uniforms.v.value = (2.6 * k) / (fixedBench ? 720 : innerHeight);
   }
 
   // Avant / Après open: the scene behind the card fades to grey and goes soft, more so towards the edges.
@@ -459,7 +464,7 @@ function tick() {
     });
   }
 
-  world.water.material.userData.uTime.value = now / 1000;
+  world.water.material.userData.uTime.value = measure ? 0 : now / 1000;
 
   controls.update();
   if (match) match.apply();
@@ -470,7 +475,6 @@ function tick() {
   {
     const open = document.body.classList.contains('panel-open');
     const mobile = innerWidth <= 720;
-const survey = !reduced && new URLSearchParams(location.search).has('survey');
     const full = document.body.classList.contains('panel-full'); // phones: the sheet's tucked or pulled up
     const title = !open && !document.body.classList.contains('explored') && !match;
     const tx = open && !mobile ? Math.min(244, innerWidth * .32) : title && !mobile ? -innerWidth * .085 : 0;
@@ -536,7 +540,7 @@ const survey = !reduced && new URLSearchParams(location.search).has('survey');
     && (currentStop !== null || (still & 1) === 1);
   // Behind the open Avant / Après card the blurred frame is held as it is: nothing is drawn at all.
   const held = galRest > 3;
-  if (!held && still <= 5) adaptResolution(dt, now);
+  if (!bench && !held && still <= 5) adaptResolution(dt, now);
   // Restore full pixel density as soon as the view settles, independent of device speed.
   if (still === 12 && !fly && !scan && pr < PR_MAX) {
     pr = PR_MAX;
@@ -544,10 +548,12 @@ const survey = !reduced && new URLSearchParams(location.search).has('survey');
     frameAvg = 1 / 60; prCheck = now;
   }
   if (!photo.render() && !rest && !held) composer.render();
+  bench?.finish();
   requestAnimationFrame(tick);
 }
 
 addEventListener('resize', () => {
+  if (fixedBench) return;
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
@@ -732,12 +738,15 @@ async function warmUp() {
 }
 await step(warmUp());
 const match = setupMatch();
+const bench = measure ? (await import('./benchmark.js')).benchmark({
+  renderer, composer, camera, controls, local, setInterior, fixedBench,
+}) : null;
 // Show the finished building as soon as it is ready. Only the optional
 // survey needs an explicit start to synchronise the chime.
 const begin = () => requestAnimationFrame(() => {
   document.body.classList.add('ready');
   $('#loader').inert = true;
-  if (match) { tick(); return; }
+  if (match || bench) { tick(); return; }
   if (survey) {
     intro = performance.now();
     document.body.classList.add('revealing');
