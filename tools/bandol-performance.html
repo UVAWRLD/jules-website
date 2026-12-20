@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TC Bandol · 3D performance report</title>
+<style>
+:root{--paper:#f7f5ee;--ink:#1c332d;--muted:#4c615a;--line:#d1d7cc;--pine:#22614f;--stone:#c5bbab;--clay:#9a4225}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1120px;margin:auto;padding:28px clamp(16px,5vw,64px) 48px}
+header,footer,.row,.legend{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+header,footer{border-block:1px solid var(--line);padding:16px 0}
+header,b,.tag,.legend{font-size:12px;text-transform:uppercase;letter-spacing:.09em;font-weight:650}
+a{color:var(--pine);text-underline-offset:4px}
+h1,h2{font-family:Georgia,serif;font-weight:400;letter-spacing:-.035em;line-height:1.1}
+h1{font-size:clamp(42px,6vw,76px);margin:42px 0 18px;max-width:880px}
+h2{font-size:clamp(28px,3.4vw,42px);margin:0 0 12px}
+p{margin:.5rem 0 1rem;max-width:78ch;color:var(--muted)}
+.lead{font-size:clamp(17px,2vw,21px);max-width:68ch}
+section{border-top:1px solid var(--line);margin:34px 0 0;padding-top:30px}
+.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:#577269;margin:28px 0 12px;border-radius:13px;overflow:hidden}
+.cards div{padding:19px;background:var(--ink);color:#fffdfa}
+.cards strong{display:block;font:clamp(27px,3.3vw,43px)/1.4 Georgia,serif}
+.cards b{color:#c6d9cd;font-size:11px}
+small,footer,.note{font-size:13px}
+.legend{justify-content:start;color:var(--muted);letter-spacing:.04em}
+.legend span:before{content:'';display:inline-block;width:10px;height:10px;margin-right:6px;background:var(--stone);border-radius:2px}
+.legend span+span:before{background:var(--pine)}
+select{font:inherit;background:transparent;border:1px solid var(--line);padding:7px 10px;color:var(--ink);border-radius:7px}
+#bars{margin-top:18px}
+.plot{display:grid;grid-template-columns:minmax(85px,16%) 1fr;align-items:center;border-top:1px solid var(--line);padding:10px 0;font-size:14px}
+.track{margin:3px 62px 3px 0;position:relative}
+.track i{display:block;border-radius:2px;height:15px;background:var(--stone)}
+.track+.track i{background:var(--pine)}
+.track span{position:absolute;top:-3px;margin-left:8px;font-size:13px}
+.scroll{overflow-x:auto;margin:16px 0}
+table{border-collapse:collapse;width:100%;font-size:14px;white-space:nowrap}
+th,td{text-align:right;border-bottom:1px solid var(--line);padding:10px 9px}
+th{color:var(--muted);font-size:12px;font-weight:600}
+tr>:first-child{text-align:left;padding-left:0}
+tbody tr:last-child{color:var(--pine);font-weight:650}
+.passes tr>:first-child{white-space:normal;min-width:205px}
+.tag{color:var(--clay);margin-bottom:10px}
+.note{color:var(--muted);border-left:3px solid var(--clay);padding:5px 0 5px 14px;margin:16px 0}
+details{margin-bottom:20px}summary{font-weight:650;cursor:pointer}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px 32px}
+.grid p{margin:0 0 14px}.grid strong{color:var(--ink)}
+code{font-size:.95em;overflow-wrap:anywhere}
+@media(max-width:740px){.cards,.grid{grid-template-columns:1fr 1fr}.cards div{padding:14px}.grid{grid-template-columns:1fr}.legend{font-size:10px}th,td{padding:9px 6px}header{font-size:10px}}
+@media print{body{background:white;font-size:11pt}main{padding:0}.cards div{background:#fff;color:var(--ink)}.cards b{color:var(--ink)}.scroll{overflow:visible}table{font-size:9pt}tr,.plot,.cards{break-inside:avoid}*{print-color-adjust:exact}header a,select{display:none}}
+</style>
+</head>
+<body>
+<main>
+<header><span>TC Bandol &nbsp; / &nbsp; Padel Horizon</span><span>3D visit &nbsp; · &nbsp; 20 December 2026</span><a href="http://127.0.0.1:8781/bandol/3d/">Open local visit ↗</a></header>
+<h1>More landscape detail,<br>less rendering work.</h1>
+<p class="lead">At 2240 × 1260, GPU time fell from 23.96 to 13.97 ms per frame. The browser delivered about 30 FPS in both runs, matching its empty animation loop. A 60 FPS device test is still needed.</p>
+<div class="cards">
+<div><b>GPU time</b><strong>−41.7%</strong><small>23.96 → 13.97 ms</small></div>
+<div><b>JS + submission</b><strong>−17.6%</strong><small>4.49 → 3.70 ms</small></div>
+<div><b>Draw calls</b><strong>−27.1%</strong><small>210 → 153 per frame</small></div>
+<div><b>Triangles</b><strong>−53.5%</strong><small>725,392 → 337,393</small></div>
+</div>
+<p class="note">Mean frame interval held at 33.28 ms. The 95th percentile rose from 34.20 to 35.20 ms. The GPU finished within the 16.67 ms budget on average across each view in the final run. CPU and GPU processing overlap, and either can vary with load.</p>
+
+<section>
+<div class="tag">01 &nbsp; / &nbsp; Same route, same pixel count</div>
+<div class="row"><h2>Four views of the club</h2>
+<select id="metric" aria-label="Chart metric"><option>GPU time · ms</option><option>JS + submission · ms</option><option>Draw calls</option><option>Triangles</option><option>Frame interval · ms</option><option>95th percentile · ms</option></select></div>
+<div class="legend"><span>Original · aa1249e</span><span>Final · 257eeeb</span></div>
+<div id="bars" aria-live="polite"></div>
+<p class="note">Each pair below runs from the original to the final build. The counts include all enabled composer passes. Geometry and texture counts are renderer resources observed by the end of the route, not sizes in bytes.</p>
+<div class="scroll">
+<table id="views">
+<thead><tr><th>View</th><th>GPU ms</th><th>JS ms</th><th>Calls</th><th>Triangles</th><th>Mean ms</th><th>p95 ms</th></tr></thead>
+<tbody>
+<tr><td>Entrance</td><td>23.97 → 14.17</td><td>4.52 → 3.75</td><td>220 → 162</td><td>755,448 → 383,192</td><td>33.27 → 33.26</td><td>34.10 → 35.10</td></tr>
+<tr><td>Terrace</td><td>24.79 → 13.60</td><td>4.23 → 3.39</td><td>189 → 139</td><td>709,122 → 335,223</td><td>33.28 → 33.32</td><td>34.20 → 35.10</td></tr>
+<tr><td>Ground floor</td><td>20.64 → 12.05</td><td>4.29 → 3.54</td><td>125 → 80</td><td>673,343 → 220,183</td><td>33.29 → 33.25</td><td>34.20 → 35.20</td></tr>
+<tr><td>Site</td><td>26.43 → 16.08</td><td>4.91 → 4.13</td><td>308 → 230</td><td>763,653 → 410,976</td><td>33.28 → 33.28</td><td>33.70 → 35.20</td></tr>
+<tr><td>Overall</td><td>23.96 → 13.97</td><td>4.49 → 3.70</td><td>210 → 153</td><td>725,392 → 337,393</td><td>33.28 → 33.28</td><td>34.20 → 35.20</td></tr>
+</tbody></table>
+</div>
+<p>At the end of the run, <code>renderer.info.memory</code> reported 263 → 222 geometries and 93 → 84 textures. In a separate portrait run at 586 × 1315 CSS pixels and DPR 1.75, the final scene averaged 8.77 ms GPU, 2.35 ms JS, 133 calls and 30.04 FPS. This used a desktop browser at phone proportions.</p>
+</section>
+
+<section>
+<div class="tag">02 &nbsp; / &nbsp; Optimization log</div>
+<h2>Where the gains came from</h2>
+<p>The new planting, roof tiles and materials increased the initial workload. The largest measured GPU reduction during tuning followed the switch from repeated blur passes to a filtered highlight texture combined during tone mapping.</p>
+<div class="scroll">
+<table class="passes">
+<thead><tr><th>Cumulative change</th><th>Mean ms</th><th>p95 ms</th><th>JS ms</th><th>GPU ms</th><th>Calls</th><th>Triangles</th><th>Frame gain</th></tr></thead>
+<tbody>
+<tr><td>Original + measuring code</td><td>33.28</td><td>34.20</td><td>4.49</td><td>23.96</td><td>210</td><td>725,392</td><td>—</td></tr>
+<tr><td>New artwork · c5abd54</td><td>33.28</td><td>34.30</td><td>4.34</td><td>25.20</td><td>213</td><td>831,734</td><td>—</td></tr>
+<tr><td>1 · Instances, color batches, court faces</td><td>33.27</td><td>34.30</td><td>3.68</td><td>24.54</td><td>167</td><td>836,686</td><td>+0.03%</td></tr>
+<tr><td>2 · Visible pine and terrain batches</td><td>33.28</td><td>34.20</td><td>3.66</td><td>25.32</td><td>165</td><td>346,396</td><td>−0.03%</td></tr>
+<tr><td>3 · Smaller bloom and fewer MSAA buffers</td><td>33.27</td><td>34.20</td><td>3.57</td><td>24.86</td><td>165</td><td>346,396</td><td>+0.03%</td></tr>
+<tr><td>4 · Draw opaque surfaces first, defer survey</td><td>33.26</td><td>34.40</td><td>2.44</td><td>22.96</td><td>165</td><td>346,396</td><td>+0.03%</td></tr>
+<tr><td>5 · Combine highlights and tone mapping</td><td>33.25</td><td>35.20</td><td>3.64</td><td>16.26</td><td>153</td><td>346,384</td><td>+0.03%</td></tr>
+<tr><td>6 · Draco and unused texture removal</td><td>33.26</td><td>35.20</td><td>2.92</td><td>11.46</td><td>153</td><td>346,384</td><td>−0.03%</td></tr>
+<tr><td>7 · Dry land, idle frames and density cap</td><td>33.27</td><td>35.20</td><td>3.73</td><td>15.18</td><td>153</td><td>337,393</td><td>−0.03%</td></tr>
+<tr><td>8 · Resource lifetime and final checks</td><td>33.28</td><td>35.20</td><td>3.70</td><td>13.97</td><td>153</td><td>337,393</td><td>−0.03%</td></tr>
+</tbody></table>
+</div>
+<p class="note">Eight consecutive passes yielded less than 5% improvement in mean wall-clock frame time. Gain uses the previous row’s rounded mean. The empty animation callback took a median 33.30 ms, limiting the sensitivity of this stopping rule. GPU time varied from 11.46 to 16.26 ms over the final four runs. Small differences cannot be attributed to individual changes with confidence.</p>
+</section>
+
+<section>
+<div class="tag">03 &nbsp; / &nbsp; Visual checks</div>
+<h2>Keeping the renovation intact</h2>
+<p>The visual reference is the remodeled scene before optimization. This isolates the rendering changes from deliberate differences in terrain, vegetation, glass, deck grain and canal tiles. All four sampled views fell below 1% mean absolute RGB difference.</p>
+<div class="scroll">
+<table><thead><tr><th>Reference to final</th><th>Entrance</th><th>Terrace</th><th>Ground floor</th><th>Site</th></tr></thead>
+<tbody><tr><td>RGB error</td><td>0.0079%</td><td>0.1914%</td><td>0.0150%</td><td>0.0146%</td></tr></tbody></table>
+</div>
+<p>One matching camera pose per view, 34,860 pixels per pose, sampled at nine-pixel intervals. The metric averages absolute channel differences divided by 255. It can miss local artifacts, motion issues or differences in perceived quality. Static room checks also covered the parking, reception, women’s changing room and upper meeting room.</p>
+<div class="grid">
+<p><strong>Plan and photos.</strong> Checked 28 stops and 21 photo pairs against the technical plan. The ramp, terraces, parking and service areas follow the plan. The rear net follows the written specification where the image differs. Bank heights and planting outside the measured footprint are visual estimates.</p>
+<p><strong>Transfer size.</strong> The two scooters and padel racket went from 1,761,200 to 532,561 bytes on disk, a 69.8% reduction excluding textures and decoder overhead. Three Draco assets decoded successfully. Six unused JPEG requests totaling 1,069,882 bytes were removed. These are local file counts, not a network speed test.</p>
+<p><strong>Device choices.</strong> The scene keeps 4× MSAA, high-resolution PBR maps and contact shadows at rest. The same models and textures run on phones. The pixel ratio is capped at 1.75 with a four-megapixel density budget down to native CSS resolution. Small screens skip motion downscaling.</p>
+<p><strong>Compatibility.</strong> The existing GLSL materials and postprocessing use WebGL 2. A WebGPU/TSL path was not benchmarked. A KTX2 encoder was unavailable, so the original texture maps remain. The original glTF buffers provide a fallback for Draco.</p>
+</div>
+</section>
+<section>
+<div class="tag">04 &nbsp; / &nbsp; Reproduce</div>
+<h2>How to run the test</h2>
+<p>Start the local site using <code>tools/preview-bandol.command</code>. Open the <a href="http://127.0.0.1:8781/bandol/3d/?bench=Local&amp;hd">fixed-size benchmark</a> in a foreground tab. If the preview chose another port, append <code>?bench=Local&amp;hd</code> to the URL it opened. Omit <code>&amp;hd</code> to measure the current viewport.</p>
+<details open><summary>Measurement method</summary>
+<p>Three.js r171 in the ChatGPT in-app browser on macOS. Each run checks 24 empty animation intervals, then renders four identical moving arcs with 15 warmup frames and 42 timed frames per view. The fixed route uses a 1280 × 720 logical frame at DPR 1.75. Adaptive resolution is disabled and water time is fixed. Asset loading, initial shader compilation and settled-view ambient occlusion are outside the moving samples.</p>
+<p>Frame interval runs from a frame’s start to the next callback. The JS column times scene updates and command submission. WebGL 2 disjoint timer queries measured 168 GPU samples per run. <code>renderer.info</code> is reset once per full frame. Counts are rounded averages. The p95 value uses the lower ranked sample. The original build used the same timing harness.</p>
+<p>For the visual check, use <code>&amp;pixels=save</code> on the reference version and <code>&amp;pixels=compare</code> on the final version in the same tab and origin. Readback happens during warmup. Use <code>&amp;pixels=clear</code> to compare and remove the stored samples. The benchmark only loads when requested.</p>
+</details>
+</section>
+<footer><code>bandol/visite-3d-paysage-perf</code><code>git diff aa1249e..257eeeb -- site/bandol</code></footer>
+</main>
+<script>
+const selector = document.getElementById('metric');
+function plot() {
+  const bars = document.getElementById('bars');
+  const pairs = Array.from(document.querySelectorAll('#views tbody tr')).slice(0,4).map(row => ({
+    name: row.cells[0].textContent, labels: row.cells[selector.selectedIndex+1].textContent.split(' → ')
+  }));
+  const number = text => Number(text.replaceAll(',', ''));
+  const max = Math.max(...pairs.flatMap(pair => pair.labels.map(number)));
+  bars.innerHTML = pairs.map(pair => '<div class="plot"><span>'+pair.name+'</span><div>'+pair.labels.map(label=>{
+    const width = (100*number(label)/max).toFixed(2)+'%';
+    return '<div class="track"><i style="width:'+width+'"></i><span style="left:'+width+'">'+label+'</span></div>';
+  }).join('')+'</div></div>').join('');
+}
+selector.addEventListener('change', plot);
+plot();
+</script>
+</body>
+</html>
