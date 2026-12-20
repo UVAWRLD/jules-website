@@ -1,3 +1,4 @@
+import { buildProject } from './project.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -25,6 +26,7 @@ import { mergeStatic } from './merge.js';
 
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const mobile = innerWidth <= 720;
+const survey = !reduced && new URLSearchParams(location.search).has('survey');
 const $ = (s) => document.querySelector(s);
 
 // --- Renderer, scene, camera --------------------------------------------------
@@ -34,7 +36,7 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-renderer.shadowMap.autoUpdate = false; // the site is static: redraw the 4K shadow map only when something changes
+renderer.shadowMap.autoUpdate = false; // the site is static: redraw the shadow map only when something changes
 let shadowDirty = true;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.9;
@@ -63,14 +65,14 @@ const controls = new OrbitControls(camera, canvas);
 controls.enableDamping = true;
 controls.dampingFactor = 0.06;
 controls.maxPolarAngle = Math.PI * 0.47;
-controls.minDistance = 6 * LENS;
+controls.minDistance = 2.4 * LENS;
 controls.maxDistance = 650 * LENS;
 controls.zoomSpeed = 0.8;
 
 // Morning sun over the sea (south-east): lights the east front and the south terraces. HDRI for fill.
 const sun = new THREE.DirectionalLight(0xfff1e4, 2.5);
 sun.castShadow = true;
-sun.shadow.mapSize.setScalar(4096);
+sun.shadow.mapSize.setScalar(2048);
 sun.shadow.bias = -0.0003;
 sun.shadow.normalBias = 0.05;
 sun.shadow.intensity = 0;
@@ -82,32 +84,30 @@ scene.add(hemi);
 
 // --- Load ---------------------------------------------------------------------
 const pct = $('#loader-pct');
-let loaded = 0; const TOTAL = 17; // every download counts (the big plant model used not to, so phones sat at 92%); the last step is the GPU warm-up below
+let loaded = 0; const TOTAL = 13; // includes the first frame
 const step = (p) => p.then((v) => { const f = ++loaded / TOTAL; pct.textContent = String(Math.round(f * 100)).padStart(2, '0'); document.body.style.setProperty('--p', f.toFixed(3)); return v; });
 const json = (url) => fetch(url).then((r) => r.json());
 const gltf = new GLTFLoader();
 // Models ship as glTF JSON + base64 buffer text (the host serves neither .gltf/.bin nor .glb);
-// they are reassembled into a GLB in memory, so only the JPEG textures are fetched by the loader.
+// GLTFLoader reads the decoded buffer via a temporary object URL.
 async function model(name) {
   try {
     const base = `assets/models/${name}/`;
     const [doc, b64] = await Promise.all([json(base + name + '.json'), fetch(base + name + '.bin.txt').then((r) => r.text())]);
     const raw = atob(b64.trim()), bin = new Uint8Array(raw.length);
     for (let i = 0; i < raw.length; i++) bin[i] = raw.charCodeAt(i);
-    const enc = new TextEncoder().encode(JSON.stringify(doc));
-    const jl = Math.ceil(enc.length / 4) * 4, bl = Math.ceil(bin.length / 4) * 4;
-    const glb = new Uint8Array(12 + 8 + jl + 8 + bl), dv = new DataView(glb.buffer);
-    dv.setUint32(0, 0x46546c67, true); dv.setUint32(4, 2, true); dv.setUint32(8, glb.length, true);
-    dv.setUint32(12, jl, true); dv.setUint32(16, 0x4e4f534a, true);
-    glb.fill(0x20, 20, 20 + jl); glb.set(enc, 20);
-    dv.setUint32(20 + jl, bl, true); dv.setUint32(24 + jl, 0x004e4942, true);
-    glb.set(bin, 28 + jl);
-    const root = (await gltf.parseAsync(glb.buffer, base)).scene;
-    return root;
+    // GLTFLoader can consume a binary object URL directly, avoiding another large buffer copy.
+    const url = URL.createObjectURL(new Blob([bin], { type: 'application/octet-stream' }));
+    try {
+      doc.buffers[0].uri = url;
+      return (await gltf.parseAsync(doc, base)).scene;
+    } finally {
+      URL.revokeObjectURL(url);
+    }
   } catch (e) { console.warn('model', name, e); return null; }
 }
 
-const [ortho, terrain, site, buildings, hdr, , bistro, stool, plant, succulent, gilera, vespa, padelRacket, tennisRacket] = await Promise.all([
+const [ortho, terrain, site, buildings, hdr, , gilera, vespa, padelRacket, tennisRacket] = await Promise.all([
   step(new THREE.TextureLoader().loadAsync('assets/ortho.jpg')),
   step(json('data/terrain.json')),
   step(json('data/site.json')),
@@ -115,11 +115,7 @@ const [ortho, terrain, site, buildings, hdr, , bistro, stool, plant, succulent, 
   // the real high-dynamic-range sky (not an 8-bit copy): bright sun glints on glass, alu and zinc; also lights the photo render
   step(new RGBELoader().setDataType(THREE.FloatType).loadAsync('assets/hdri/lenong_2_1k.hdr').then((t) => { t.mapping = THREE.EquirectangularReflectionMapping; return t; })
     .catch(() => new THREE.TextureLoader().loadAsync('assets/hdri/lenong_2_1k.jpg').then((t) => { t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.SRGBColorSpace; return t; })).catch(() => null)),
-  step(loadPBR(renderer, { hi: !mobile })),
-  step(model('outdoor_table_chair_set_01')),
-  step(model('bar_chair_round_01')),
-  step(model('potted_plant_02')),
-  step(model('potted_plant_04')),
+  step(loadPBR(renderer, { hi: true })),
   step(model('gilera_runner')),
   step(model('vespa')),
   step(model('padel_racket')),
@@ -150,7 +146,7 @@ if (hdr) {
   scene.environmentRotation.y = 2.2;
   pm.dispose(); // hdr itself is kept: the path tracer samples it directly
 }
-setProps({ bistro, stool, plant, succulent, gilera, vespa, padel: padelRacket, tennis: tennisRacket });
+setProps({ gilera, vespa, padel: padelRacket, tennis: tennisRacket });
 
 // Courts first, so the pines keep clear of them.
 const tennis = site.pitches.filter((p) => !NOT_TENNIS.includes(p.id)).map((p) => ({ p, f: courtFrame(p.pts) }));
@@ -214,7 +210,13 @@ const planes = {
   after: new THREE.Plane(new THREE.Vector3(-1, 0, 0), -1e4),  // keeps x <= s
   before: new THREE.Plane(new THREE.Vector3(1, 0, 0), 1e4),   // keeps x >= s
 };
-const clubs = { before: buildClubhouse('before'), after: buildClubhouse('after') };
+const clubs = {
+  before: buildClubhouse('before'),
+  after: buildProject(
+    { gilera, vespa, padel: padelRacket, tennis: tennisRacket },
+    (x, z) => world.heightAt(CLUB.x + x, CLUB.z + z) - Y0
+  ),
+};
 for (const v of ['before', 'after']) {
   const c = clubs[v];
   c.root.position.copy(clubOrigin);
@@ -226,37 +228,37 @@ for (const v of ['before', 'after']) {
   });
   scene.add(c.root);
 }
-clubs.after.root.visible = false;
-// The interior lamp: showing or hiding a light rebuilds every shader (a long stall on a phone at each
-// Existant/Projet switch), so it stays in the scene for good and is just dimmed to 0 with its club house.
-const lamps = [];
-for (const c of Object.values(clubs)) c.root.traverse((o) => { if (o.isPointLight) lamps.push([o, o.intensity, c.root]); });
-for (const [l] of lamps) scene.attach(l);
-const syncLamps = () => { for (const [l, on, root] of lamps) l.intensity = root.visible ? on : 0; };
-syncLamps();
+clubs.before.root.visible = false;
 // Fewer, larger meshes: the same image for a fraction of the draw calls (see merge.js).
 if (!/[?&]off=[^&]*merge/.test(location.search)) {
-  const st = [mergeStatic(courts), ...Object.values(clubs).map((c) => mergeStatic(c.root, [c.roofs, c.upper, c.upRoof, c.upperInterior, c.interior]))];
+  const st = [mergeStatic(courts), ...Object.values(clubs).map((c) =>
+    mergeStatic(c.root, [c.roofs, c.upper, c.upRoof, c.upperInterior, c.interior]))];
   console.info('merged meshes', st.map((x) => `${x.before}→${x.after}`).join(' · '));
 }
 const settleVariants = () => { clubs.before.root.visible = mode === 'before'; clubs.after.root.visible = mode === 'after'; shadowDirty = true; };
-const SCAN_FROM = CLUB.x - 37, SCAN_TO = CLUB.x + 15;
-let mode = 'before';
+const SCAN_FROM = CLUB.x - 10, SCAN_TO = CLUB.x + 39;
+let mode = 'after';
 let scan = null; // { from, to, t0, dur }
-let clayTimer = 0; // 10 s after Existant has turned into Projet, the view settles back into the white model
+
 function setClip(s) { planes.after.constant = s; planes.before.constant = -s; }
-setClip(SCAN_FROM - 1e4);
+setClip(1e4);
 
 function setMode(next, animate = true) {
-  if (next === mode) return;
-  clearTimeout(clayTimer);
+  if (next === mode && (animate || !scan)) return;
   mode = next;
   ui.setMode(mode);
   const to = mode === 'after' ? SCAN_TO : SCAN_FROM;
-  const from = mode === 'after' ? SCAN_FROM : SCAN_TO;
-  if (!animate || reduced) { setClip(mode === 'after' ? 1e4 : -1e4); settleVariants(); return; }
+  const from = scan ? planes.after.constant : mode === 'after' ? SCAN_FROM : SCAN_TO;
+  if (!animate || reduced) {
+    scan = null;
+    reveal.uCut.value.z = 0;
+    ui.setScan(null);
+    setClip(mode === 'after' ? 1e4 : -1e4);
+    settleVariants();
+    return;
+  }
   clubs.before.root.visible = clubs.after.root.visible = true;
-  scan = { from, to, t0: performance.now(), dur: 7200, dir: to > from ? 1 : -1 };
+  scan = { from, to, t0: performance.now(), dur: 2100, dir: to > from ? 1 : -1 };
   reveal.uCut.value.set(from, CLUB.z, 0, 0);
 }
 
@@ -266,19 +268,23 @@ let interior = false, level = 0;
 function setInterior(on, lv = 0) {
   interior = on; level = on ? lv : 0;
   const up = on && level === 1;
-  for (const c of Object.values(clubs)) { c.roofs.visible = !on || up; c.upper.visible = !on || up; c.upRoof.visible = !up; c.upperInterior.visible = up; }
-  clubs.after.interior.visible = true;
+  const c = clubs.after;
+  c.roofs.visible = !on || up;
+  c.upper.visible = !on || up;
+  c.upRoof.visible = !up;
   shadowDirty = true;
   ui.setInterior(on);
 }
 
 // --- Camera choreography ---------------------------------------------------------
-// Phones: lower and further back, the sea in front and the whole headland in frame.
-const OVERVIEW_T = mobile ? local(4, 0, 40) : local(4, 0, 26);
-const OVERVIEW_OFF = mobile
-  ? new THREE.Vector3(Math.sin(0.524) * Math.cos(0.314), Math.sin(0.314), Math.cos(0.524) * Math.cos(0.314)).multiplyScalar(420)
-  : new THREE.Vector3(80, 132, 158).multiplyScalar(LENS);
-const OVERVIEW = { pos: OVERVIEW_T.clone().add(OVERVIEW_OFF), target: OVERVIEW_T };
+// Keep the renovated building and the pergola together on the opening screen.
+const OVERVIEW = { pos: new THREE.Vector3(), target: local(2, 2.4, 3.8) };
+function fitOverview() {
+  const span = Math.max(23, (innerWidth <= 720 ? 31 : 38) / camera.aspect);
+  OVERVIEW.pos.set(1, .48, .61).normalize()
+    .multiplyScalar(span / (2 * Math.tan(camera.fov * Math.PI / 360))).add(OVERVIEW.target);
+}
+fitOverview();
 let fly = null;
 const easeOut = (t) => (t >= 1 ? 1 : 1 - Math.pow(2, -10 * t));
 function flyTo(pos, target, dur = 1700) {
@@ -287,20 +293,36 @@ function flyTo(pos, target, dur = 1700) {
   controls.enabled = false;
 }
 
-function goHotspot(h) {
-  if (h.interior) { setInterior(true, h.level || 0); if (mode !== 'after') setMode('after'); }
-  else if (interior) setInterior(false);
+let currentStop = null;
+function frameStop(h, duration) {
   const a = local(...h.anchor);
-  flyTo(a.clone().add(new THREE.Vector3(...h.cam).multiplyScalar(h.interior ? Math.min(LENS, 1.25) : LENS)), a);
+  const phone = innerWidth <= 720;
+  const usable = phone ? innerWidth * .91 : Math.max(260, innerWidth - 508);
+  const height = phone ? innerHeight * .6 : innerHeight * .76;
+  const space = Math.min(usable, height * (h.interior ? 1.17 : 1.48));
+  const distance = h.width * innerHeight / (2 * space * Math.tan(camera.fov * Math.PI / 360));
+  const eye = new THREE.Vector3(...h.cam).multiplyScalar(distance);
+  flyTo(eye.add(a), a, duration);
+}
+function goHotspot(h) {
+  if (h.interior) {
+    setMode('after', false);
+    setInterior(true, h.level);
+  } else if (interior) setInterior(false);
+  currentStop = h;
+  frameStop(h, 1080);
   controls.autoRotate = false;
 }
 function goOverview() {
+  currentStop = null;
   if (interior) setInterior(false);
   flyTo(OVERVIEW.pos, OVERVIEW.target, 1900);
-  controls.autoRotate = !reduced;
+  controls.autoRotate = false;
 }
 
 // --- UI ---------------------------------------------------------------------------
+const hut = HOTSPOTS.find((h) => h.id === 'cabanon');
+hut.anchor[1] += world.heightAt(CLUB.x + hut.anchor[0], CLUB.z + hut.anchor[2]) - Y0;
 const anchors = HOTSPOTS.map((h) => local(...h.anchor));
 // leader lines from the ground to each pin
 const leadMat = new THREE.LineBasicMaterial({ color: 0x2a2520, transparent: true, opacity: 0.28, depthTest: false });
@@ -318,11 +340,12 @@ const ui = createUI({
   hotspots: HOTSPOTS,
   onSelect: goHotspot,
   onOverview: goOverview,
-  onMode: (m) => { autoProject = false; setMode(m); },
+  onMode: setMode,
   onClose: () => goOverview(),
 });
 
 // --- Loop ---------------------------------------------------------------------------
+ui.setMode(mode);
 const v3 = new THREE.Vector3();
 const view = { x: 0, y: 0 };
 const clock = new THREE.Clock();
@@ -334,7 +357,7 @@ let lastReadout = '';
 const PR_MAX = Math.min(devicePixelRatio, 1.75), PR_MIN = Math.min(PR_MAX, 1);
 let pr = PR_MAX, frameAvg = 1 / 60, prCheck = 0, prDown = 0;
 function adaptResolution(dt, now) {
-  if (intro || dt > 0.25 || document.hidden) return;
+  if (intro || dt > 0.25 || document.hidden || still > 5) return;
   frameAvg += (dt - frameAvg) * 0.05;
   if (now - prCheck < 1500) return;
   prCheck = now;
@@ -372,7 +395,6 @@ function tick() {
     ui.setScan(e, mode);
     if (t >= 1) {
       setClip(mode === 'after' ? 1e4 : -1e4); reveal.uCut.value.z = 0; scan = null; ui.setScan(null); settleVariants();
-      if (mode === 'after' && !match) clayTimer = setTimeout(() => { if (mode === 'after' && !scan && clayTarget === 0) setLook('clay'); }, 10000);
     }
   }
   if (intro) {
@@ -391,7 +413,8 @@ function tick() {
       document.body.classList.remove('revealing');
     }
   }
-  if (gtao) gtao.enabled = !intro && !scan;
+  // Contact shadows settle in once the camera stops, on every screen size.
+  gtao.enabled = !intro && !scan && !fly && still >= 2;
 
   // After the white model has formed, real materials spread out from the club house.
   if (sweep && now > sweep) {
@@ -447,8 +470,11 @@ function tick() {
   {
     const open = document.body.classList.contains('panel-open');
     const mobile = innerWidth <= 720;
+const survey = !reduced && new URLSearchParams(location.search).has('survey');
     const full = document.body.classList.contains('panel-full'); // phones: the sheet's tucked or pulled up
-    const tx = open && !mobile ? 212 : 0, ty = open && mobile ? innerHeight * (full ? 0.27 : 0.1) : 0;
+    const title = !open && !document.body.classList.contains('explored') && !match;
+    const tx = open && !mobile ? Math.min(244, innerWidth * .32) : title && !mobile ? -innerWidth * .085 : 0;
+    const ty = mobile ? innerHeight * (open ? (full ? .27 : .1) : title ? .065 : 0) : 0;
     view.x += (tx - view.x) * Math.min(1, dt * 5);
     view.y += (ty - view.y) * Math.min(1, dt * 5);
     if (Math.abs(view.x) + Math.abs(view.y) > 0.5) camera.setViewOffset(innerWidth, innerHeight, view.x, view.y, innerWidth, innerHeight);
@@ -457,12 +483,15 @@ function tick() {
 
   // pins
   const w = innerWidth, h = innerHeight;
+  // During inspection, clear the centre so labels don't cover the fitted room.
+  const showPins = !currentStop && !match && document.body.classList.contains('explored');
   HOTSPOTS.forEach((hs, k) => {
-    const show = hs.interior ? interior && (hs.level || 0) === level : !interior;
+    const show = showPins && !hs.interior;
     hs._line.visible = show;
+    if (!show) { ui.placePin(k, 0, 0, false); return; }
     v3.copy(anchors[k]).project(camera);
-    const vis = show && v3.z < 1 && Math.abs(v3.x) < 1.1 && Math.abs(v3.y) < 1.1;
-    ui.placePin(k, (v3.x * 0.5 + 0.5) * w, (-v3.y * 0.5 + 0.5) * h, vis, camera.position.distanceTo(anchors[k]) / LENS);
+    const visible = v3.z > -1 && v3.z < 1 && Math.abs(v3.x) < 1 && Math.abs(v3.y) < 1;
+    ui.placePin(k, (v3.x * .5 + .5) * w, (-v3.y * .5 + .5) * h, visible);
   });
 
   // material callouts follow their anchors
@@ -481,10 +510,19 @@ function tick() {
 
   // The scene doesn't move during the intro, only the camera (and with it the little billboard
   // figures): their shadows are refreshed every 4th frame there instead of every frame.
-  syncLamps();
+  // At room scale use the same shadow budget over a smaller patch of ground.
+  const span = interior ? 14 : currentStop ? 25 : camera.position.distanceTo(controls.target) < 135 ? 52 : 165;
+  if (sc.right !== span || shadowDirty) {
+    sun.target.position.copy(controls.target);
+    sun.position.set(90, 150, 115).add(controls.target);
+    sc.left = sc.bottom = -span;
+    sc.right = sc.top = span;
+    sc.updateProjectionMatrix();
+    sun.shadow.normalBias = span <= 25 ? .012 : .046;
+    shadowDirty = true;
+  }
   if (scan || shadowDirty || (intro && ++introShadow % 4 === 0)) { renderer.shadowMap.needsUpdate = true; shadowDirty = false; }
-  // Once the view has been still for half a second, only the water is moving: draw every other
-  // frame then, which halves the heat a phone builds up while someone reads a card.
+  // Measure camera motion to pause the renderer while the visitor reads a card.
   const me = camera.matrixWorld.elements, pe = camera.projectionMatrix.elements, ru = reveal;
   const sig = ru.uClay.value + ru.uReal.value * 3 + ru.uSolid.value * 5 + ru.uWire.value * 7 + ru.uCut.value.x * 11 + ru.uCut.value.w * 13
     + renderer.toneMappingExposure * 17 + tiltH.uniforms.h.value * 1e4 + (tiltH.enabled ? 29 : 0) + galK * 31;
@@ -493,10 +531,18 @@ function tick() {
   const tol = 1e-4 * camera.position.distanceTo(controls.target); // ~1/20 px of movement at that distance
   for (let i = 0; i < 16 && !moved; i++) moved = Math.abs(me[i] - lastM[i]) > (i >= 12 ? tol : 1e-4) || Math.abs(pe[i] - lastP[i]) > 1e-5;
   still = moved ? 0 : still + 1; lastSig = sig; lastM.set(me); lastP.set(pe);
-  const rest = still > 30 && (still & 1) === 1 && !intro && !scan && !fly && !sweep;
+  // Pause on details and keep the water moving at half rate on the overview.
+  const rest = still > 30 && !renderer.shadowMap.needsUpdate && !intro && !scan && !fly && !sweep
+    && (currentStop !== null || (still & 1) === 1);
   // Behind the open Avant / Après card the blurred frame is held as it is: nothing is drawn at all.
   const held = galRest > 3;
-  if (!rest && !held && still <= 30) adaptResolution(dt, now);
+  if (!held && still <= 5) adaptResolution(dt, now);
+  // Restore full pixel density as soon as the view settles, independent of device speed.
+  if (still === 12 && !fly && !scan && pr < PR_MAX) {
+    pr = PR_MAX;
+    renderer.setPixelRatio(pr); composer.setPixelRatio(pr);
+    frameAvg = 1 / 60; prCheck = now;
+  }
   if (!photo.render() && !rest && !held) composer.render();
   requestAnimationFrame(tick);
 }
@@ -507,6 +553,12 @@ addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight);
   composer.setSize(innerWidth, innerHeight);
   photo.resize();
+  fitOverview();
+  if (!photo.active && !match) {
+    if (currentStop) frameStop(currentStop, 1);
+    else if (!document.body.classList.contains('explored')) flyTo(OVERVIEW.pos, OVERVIEW.target, 1);
+  }
+  still = 0;
   galRest = 0;
 });
 
@@ -516,14 +568,10 @@ const composer = new EffectComposer(renderer, rt);
 composer.setPixelRatio(renderer.getPixelRatio());
 composer.setSize(innerWidth, innerHeight);
 composer.addPass(new RenderPass(scene, camera));
-let gtao = null;
-if (!mobile) {
-  gtao = new GTAOPass(scene, camera, innerWidth, innerHeight);
-  gtao.updateGtaoMaterial({ radius: 1.6, distanceExponent: 1.4, thickness: 1.2, scale: 1.0, samples: 12 });
-  gtao.blendIntensity = 0.85;
-  gtao.enabled = false;
-  composer.addPass(gtao);
-}
+const gtao = new GTAOPass(scene, camera, innerWidth, innerHeight);
+gtao.updateGtaoMaterial({ radius: .83, distanceExponent: 1.4, thickness: .64, scale: 1.0, samples: 12 });
+gtao.blendIntensity = .64;
+composer.addPass(gtao);
 // Bloom: only what is brighter than white in the HDR buffer (sun glints on glass, alu, water) gets a soft halo.
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.18, 0.5, 1.1);
 composer.addPass(bloom);
@@ -561,7 +609,6 @@ const photo = createPhotoMode({
   isClay: () => reveal.uClay.value > 0.5,
   raster: () => composer.render(),
   onEnter() {
-    clearTimeout(clayTimer);
     fly = null; controls.autoRotate = false; controls.enabled = false;
     if (scan) { setClip(mode === 'after' ? 1e4 : -1e4); reveal.uCut.value.z = 0; scan = null; ui.setScan(null); settleVariants(); }
   },
@@ -583,10 +630,9 @@ function setLookUI(v, slide = true) {
 }
 document.fonts.ready.then(() => setLookUI(lookUI, false));
 addEventListener('resize', () => setLookUI(lookUI, false));
-let autoProject = true; // the first time, Existant turns into Projet on its own; any choice of the user's cancels it
+
 function endSweep() {
   sweep = 0; reveal.uReal.value = -100; reveal.uClay.value = clayTarget = 0; applyLook(0); setLookUI('real');
-  setTimeout(() => { if (autoProject && mode === 'before' && !match) setMode('after'); autoProject = false; }, 1400);
 }
 const LOOK = {
   hemi: [new THREE.Color(0xd6e2f0), new THREE.Color(0xffffff)],
@@ -612,7 +658,6 @@ function setLook(v) {
 document.querySelector('#look').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-look]');
   if (!b) return;
-  clearTimeout(clayTimer); // the visitor's own choice wins
   setLook(b.dataset.look);
 });
 
@@ -645,9 +690,9 @@ function surfaceDots(roots, perM2, cap) {
   return g;
 }
 const wires = [];
-if (!reduced) {
+if (survey) {
   const geo = (roots, d, cap) => surfaceDots(roots, d, cap);
-  [[geo([clubs.before.root], 18, 120000), 0.34], [geo([courts], 1.8, 180000), 0.62], [geo([world.neighbours], 1.4, 320000), 0.66], [world.dotsGeo, 0.78]]
+  [[geo([clubs.after.root], 18, 120000), 0.34], [geo([courts], 1.8, 180000), 0.62], [geo([world.neighbours], 1.4, 320000), 0.66], [world.dotsGeo, 0.78]]
     .forEach(([g, size]) => { const d = revealDots(g, size); scene.add(d); wires.push(d); });
 }
 for (const c of Object.values(clubs)) c.root.traverse((o) => {
@@ -657,64 +702,65 @@ for (const c of Object.values(clubs)) c.root.traverse((o) => {
 leadMat.userData.clay = { amt: 0 };
 patchScene(scene);
 let intro = 0;
-// Open as the white architectural model; the intro then turns it real (see the sweep in tick).
-if (!reduced) { reveal.uClay.value = clayTarget = 1; applyLook(1); setLookUI('clay', false); } else { applyLook(0); setLookUI('real', false); }
-if (reduced) { reveal.uSolid.value = 1e5; wires.forEach((w) => { w.visible = false; }); sun.shadow.intensity = 1; }
-
-// Entrance: start high above the headland and settle on the overview while the model forms.
-camera.position.copy(local(60, 560, 420).sub(OVERVIEW_T).multiplyScalar(LENS * 0.9).add(OVERVIEW_T));
-controls.target.copy(OVERVIEW.target);
-controls.autoRotateSpeed = 0.35;
-// Warm-up, while the loader is still up: compile every shader (both club houses, the interior, the
-// shadow and post passes) and send every mesh and texture to the GPU now, so nothing stalls the
-// first time the visitor turns to it. Phones pay most for these first-use hitches.
-async function warmUp() {
-  const shown = [], culled = [];
-  scene.traverse((o) => {
-    if (!o.visible && !o.isLight) { o.visible = true; shown.push(o); }
-    if (o.frustumCulled) { o.frustumCulled = false; culled.push(o); }
-  });
-  const passes = [tiltH, tiltV, gtao, ...galPasses].filter(Boolean).map((p) => [p, p.enabled]);
-  passes.forEach(([p]) => { p.enabled = true; });
-  // compileAsync polls each shader until the GPU reports it ready, with no limit: on a phone whose
-  // WebGL context is lost (memory pressure, the app sent to the background) that never happens and the
-  // loader sat at 92%. The warm-up only saves first-use hitches, so it gets 8 s, then the site opens.
-  const upTo = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(r, ms))]);
-  try {
-    try { await upTo(renderer.compileAsync(scene, camera), mobile ? 5000 : 8000); } catch { renderer.compile(scene, camera); }
-    renderer.shadowMap.needsUpdate = true;
-    composer.render();
-    await upTo(new Promise((r) => requestAnimationFrame(r)), 1000);
-  } catch (e) {
-    console.warn('warm-up', e); // a lost context or a failed pass must not keep the visitor on the loader
-  } finally {
-    shown.forEach((o) => { o.visible = false; });
-    culled.forEach((o) => { o.frustumCulled = true; });
-    passes.forEach(([p, on]) => { p.enabled = on; });
-    shadowDirty = true;
-  }
+// The normal visit opens directly in Projet. The long site survey is still
+// available with ?survey for presentations, without its cost on the default path.
+if (survey) {
+  reveal.uClay.value = clayTarget = 1;
+  applyLook(1);
+  setLookUI('clay', false);
+  camera.position.copy(local(60, 560, 420).sub(OVERVIEW.target).multiplyScalar(LENS * .9).add(OVERVIEW.target));
+} else {
+  reveal.uSolid.value = 1e5;
+  sun.shadow.intensity = 1;
+  applyLook(0);
+  setLookUI('real', false);
+  camera.position.copy(OVERVIEW.pos);
+  if (!reduced) camera.position.sub(OVERVIEW.target).multiplyScalar(1.14).add(OVERVIEW.target);
 }
-await step(Promise.race([warmUp(), new Promise((r) => setTimeout(r, 12000))]));
+controls.target.copy(OVERVIEW.target);
+controls.update();
+
+// Only warm the opening view. Compiling hidden alternatives, the whole town
+// and the blurred gallery before Entrer increases both memory use and latency.
+async function warmUp() {
+  if (renderer.compileAsync) {
+    await Promise.race([renderer.compileAsync(scene, camera), new Promise(r => setTimeout(r, 2500))])
+      .catch(e => console.warn('warm-up', e));
+  }
+  renderer.shadowMap.needsUpdate = true;
+  composer.render();
+}
+await step(warmUp());
 const match = setupMatch();
-// Browsers only allow sound after a click, so the intro waits for Entrer: the chime then plays with it.
+// Show the finished building as soon as it is ready. Only the optional
+// survey needs an explicit start to synchronise the chime.
 const begin = () => requestAnimationFrame(() => {
   document.body.classList.add('ready');
+  $('#loader').inert = true;
   if (match) { tick(); return; }
-  if (!reduced) { intro = performance.now(); document.body.classList.add('revealing'); }
-  startupSound();
-  flyTo(OVERVIEW.pos, OVERVIEW.target, 6400);
-  setTimeout(() => { if (!fly) controls.autoRotate = !reduced; }, 6500);
+  if (survey) {
+    intro = performance.now();
+    document.body.classList.add('revealing');
+    startupSound();
+  }
+  flyTo(OVERVIEW.pos, OVERVIEW.target, survey ? 6400 : 1250);
   tick();
 });
-if (match) begin();
+document.body.classList.add('loaded');
+if (match || !survey) begin();
 else {
   const enter = $('#enter');
-  document.body.classList.add('loaded');
   enter.hidden = false;
   enter.focus({ preventScroll: true });
   enter.addEventListener('click', begin, { once: true });
 }
-canvas.addEventListener('pointerdown', () => { if (photo.active) return; controls.autoRotate = false; fly = null; controls.enabled = true; });
+canvas.addEventListener('pointerdown', () => {
+  if (photo.active || match) return;
+  document.body.classList.add('explored');
+  controls.autoRotate = false;
+  fly = null;
+  controls.enabled = true;
+});
 controls.addEventListener('end', () => { shadowDirty = true; });
 
 // --- Photo match: index.html?match=IMG_0988 puts the camera where the photo was taken (placed with
@@ -722,6 +768,7 @@ controls.addEventListener('end', () => { shadowDirty = true; });
 function setupMatch() {
   const id = new URLSearchParams(location.search).get('match');
   if (!id) return null;
+  setMode('before', false);
   const KEY = 'bandol-photos';
   const store = JSON.parse(localStorage.getItem(KEY) || '{}');
   const d = store[id] || { x: -20, z: 6, tx: 0, tz: 6, fov: 55, h: 1.6, pitch: 0 };

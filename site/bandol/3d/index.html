@@ -11,6 +11,9 @@
   <link rel="stylesheet" href="css/fonts.css">
   <link rel="icon" type="image/png" href="assets/brand/favicon.png">
   <link rel="stylesheet" href="css/style.css">
+  <link rel="preload" href="assets/drone.jpg" as="image" crossorigin>
+  <link rel="preload" href="assets/pine/twig1.png" as="image">
+  <link rel="preload" href="assets/pine/twig2.png" as="image">
   <script type="importmap">
     { "imports": {
       "three": "https://cdn.jsdelivr.net/npm/three@0.171.0/build/three.module.js",
@@ -21,7 +24,7 @@
     } }
   </script>
 </head>
-<body data-mode="before" class="clay">
+<body data-mode="after" class="clay">
   <canvas id="scene" aria-label="Maquette 3D du Capelan et du club house"></canvas>
   <div class="vignette" aria-hidden="true"></div>
 
@@ -59,19 +62,23 @@
 
   <section id="intro">
     <h1 class="serif">Le club house, face à la mer.</h1>
-    <p class="lede">Rénovation du Tennis Club de Bandol, au Capelan. <span>Douze changements, sur la vraie parcelle.</span></p>
+    <p class="lede">Rénovation du Tennis Club de Bandol, au Capelan. <span>Des terrasses aux deux niveaux du club house.</span></p>
     <p class="micro mono">Maquette 3D · orthophoto IGN · photos du site</p>
-    <button id="start" class="cta">Voir le projet</button>
+    <button id="start" class="cta">Explorer les espaces</button>
   </section>
 
   <div id="callouts" aria-hidden="true"></div>
   <div id="pins" aria-label="Points du projet"></div>
   <nav id="changes" aria-label="Liste des changements"></nav>
 
-  <aside id="panel" aria-live="polite">
+  <select id="room-picker" aria-label="Choisir un espace">
+    <option value="" disabled selected>Espaces</option>
+  </select>
+
+  <aside id="panel" aria-live="polite" inert>
     <button class="panel-grab" aria-label="Afficher le détail" aria-expanded="false"></button>
     <div class="panel-head mono">
-      <span id="p-index">01 / 12</span>
+      <span id="p-index"></span>
       <span id="p-chapter">Extérieur</span>
       <nav class="panel-nav">
         <button id="prev" aria-label="Précédent">←</button>
@@ -81,7 +88,6 @@
     </div>
     <div class="panel-view"><div class="panel-body">
     <h2 id="p-title" class="two-tone"></h2>
-    <p id="p-caption" class="micro mono"></p>
 
     <div id="media" data-state="loading">
       <div class="frame">
@@ -95,21 +101,17 @@
       <p id="media-tag" class="micro mono"></p>
     </div>
 
+    <p id="p-caption"></p>
     <ul id="p-changes"></ul>
-
-    <div class="atelier-only">
-      <p class="micro mono">Prompt de rendu · ChatGPT / Midjourney</p>
-      <pre id="p-prompt"></pre>
-      <button id="copy-prompt" class="ghost">Copier le prompt</button>
-    </div>
+    <a class="plan-link" href="plan/">Consulter le plan technique ↗</a>
 
     </div></div>
   </aside>
 
   <nav id="capsule" aria-label="Navigation">
-    <div id="mode" class="seg" data-mode="before">
-      <button data-mode="before" class="active">Existant</button>
-      <button data-mode="after">Projet</button>
+    <div id="mode" class="seg" data-mode="after">
+      <button data-mode="before">Existant</button>
+      <button data-mode="after" class="active">Projet</button>
     </div>
     <div id="chapters" class="chapters"></div>
     <button id="photo-btn" hidden aria-label="Rendu photo de cette vue" title="Rendu photo"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M8 1.75 10.6 6.2M14.1 6.6 9.4 9.1M11.9 13 7.1 12.6M3.3 12 5.5 7.6M3.6 3.6 8.6 4.5"/></svg></button>

@@ -1,22 +1,6 @@
 import { CHAPTERS, SWATCHES } from './config.js';
 
 const $ = (s, el = document) => el.querySelector(s);
-const atelier = new URLSearchParams(location.search).has('atelier');
-if (atelier) document.body.classList.add('atelier');
-
-// Renders listed in data/renders.json (ids) live at assets/renders/<id>.jpg.
-const renderList = fetch('data/renders.json').then((r) => r.json()).catch(() => []);
-const renderCache = {};
-async function renderFor(id) {
-  if (!(await renderList).includes(id)) return null;
-  if (!(id in renderCache)) renderCache[id] = new Promise((res) => {
-    const img = new Image();
-    img.onload = () => img.decode().then(() => res(img.src), () => res(img.src));
-    img.onerror = () => res(null);
-    img.src = `assets/renders/${id}.jpg`;
-  });
-  return renderCache[id];
-}
 
 export function createUI({ hotspots, onSelect, onOverview, onMode, onClose }) {
   const pinsEl = $('#pins');
@@ -26,8 +10,8 @@ export function createUI({ hotspots, onSelect, onOverview, onMode, onClose }) {
   // --- Pins ---------------------------------------------------------------------
   const pins = hotspots.map((h, k) => {
     const b = document.createElement('button');
-    b.className = 'pin';
-    b.innerHTML = `<span class="pin-dot"></span><span class="pin-label"><span class="mono">${h.n}</span>${h.title}</span>`;
+    b.className = 'pin far hidden';
+    b.innerHTML = `<span class="pin-dot"></span><span class="pin-label"><span class="mono">${h.n}</span>${h.short}</span>`;
     b.setAttribute('aria-label', `${h.n} ${h.title}`);
     b.addEventListener('click', () => select(k));
     pinsEl.appendChild(b);
@@ -36,10 +20,19 @@ export function createUI({ hotspots, onSelect, onOverview, onMode, onClose }) {
 
   // --- Side list: every change, grouped by chapter, as plain buttons --------------------
   const listEl = $('#changes');
+  const picker = $('#room-picker');
+  picker.addEventListener('change', () => {
+    select(Number(picker.value));
+    picker.selectedIndex = 0;
+  });
   listEl.innerHTML = CHAPTERS.map((c) => {
     const items = hotspots.map((h, k) => [h, k]).filter(([h]) => h.chapter === c.id);
+    const group = document.createElement('optgroup');
+    group.label = c.label;
+    items.forEach(([h, k]) => group.append(new Option(`${h.n} · ${h.title}`, k)));
+    picker.append(group);
     return `<h2 id="ch-${c.id}">${c.label}</h2><ol aria-labelledby="ch-${c.id}">` +
-      items.map(([h, k]) => `<li><button data-k="${k}" aria-label="${h.n} ${h.title}, ${h.sub}"><span class="mono">${h.n}</span><span class="ch-title">${h.title}</span></button></li>`).join('') +
+      items.map(([h, k]) => `<li><button data-k="${k}" aria-label="${h.n} ${h.title}, ${h.sub}"><span class="mono">${h.n}</span><span class="ch-title">${h.short}</span></button></li>`).join('') +
       '</ol>';
   }).join('');
   listEl.addEventListener('click', (e) => {
@@ -49,18 +42,24 @@ export function createUI({ hotspots, onSelect, onOverview, onMode, onClose }) {
   const listButtons = [...listEl.querySelectorAll('button[data-k]')];
   const markList = (k) => listButtons.forEach((b) => b.setAttribute('aria-current', String(+b.dataset.k === k)));
 
-  function placePin(k, x, y, visible, dist) {
+  function placePin(k, x, y, visible) {
     const p = pins[k];
+    if (!visible && p.classList.contains('hidden')) return;
     p.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
     p.classList.toggle('hidden', !visible);
-    p.classList.toggle('far', dist > 160);
   }
 
   // --- Capsule ----------------------------------------------------------------------
   const seg = $('#mode');
   seg.addEventListener('click', (e) => {
     const b = e.target.closest('button[data-mode]');
-    if (b) onMode(b.dataset.mode);
+    if (!b) return;
+    if (b.dataset.mode === 'before' && hotspots[current]?.interior) {
+      close();
+      onOverview();
+      setChapter('overview');
+    }
+    onMode(b.dataset.mode);
   });
   const chaptersEl = $('#chapters');
   chaptersEl.innerHTML = `<button data-ch="overview" class="active">Vue d’ensemble</button>` +
@@ -119,8 +118,8 @@ export function createUI({ hotspots, onSelect, onOverview, onMode, onClose }) {
     requestAnimationFrame(scrollHints);
   };
   const measurePeek = () => {
-    if (!narrow.matches) return;
-    const top = panel.getBoundingClientRect().top, cap = $('#p-caption').getBoundingClientRect().bottom + body.scrollTop;
+    if (!narrow.matches || current < 0) return;
+    const top = panel.getBoundingClientRect().top, cap = $('#p-title').getBoundingClientRect().bottom + body.scrollTop;
     panel.style.setProperty('--peek', `${Math.ceil(cap - top + 10)}px`);
   };
   addEventListener('resize', measurePeek);
@@ -156,62 +155,59 @@ export function createUI({ hotspots, onSelect, onOverview, onMode, onClose }) {
   $('#panel-close').addEventListener('click', () => { close(); onClose(); setChapter('overview'); });
   $('#prev').addEventListener('click', () => select((current - 1 + hotspots.length) % hotspots.length));
   $('#next').addEventListener('click', () => select((current + 1) % hotspots.length));
-  $('#copy-prompt').addEventListener('click', async () => {
-    try { await navigator.clipboard.writeText(hotspots[current].prompt); $('#copy-prompt').textContent = 'Copié'; }
-    catch { $('#copy-prompt').textContent = 'Sélectionnez le texte'; }
-    setTimeout(() => ($('#copy-prompt').textContent = 'Copier le prompt'), 1400);
-  });
   let photoIdx = 0;
   $('#photo-next').addEventListener('click', () => { photoIdx++; fillMedia(hotspots[current]); });
 
+  let mediaRequest = 0;
   async function fillMedia(h) {
+    const request = ++mediaRequest;
     const media = $('#media');
-    const before = $('#img-before'), after = $('#img-after');
-    if (h.pairs?.length) { // before / after pair: the site today against the project
-      const p = h.pairs[photoIdx % h.pairs.length];
-      $('#photo-next').hidden = h.pairs.length < 2;
-      media.dataset.state = 'loading';
-      media.classList.toggle('land', !!p.land); // landscape photos get a 4:3 frame
-      before.src = `assets/pairs/${p.img}-avant.${p.ext || 'webp'}`;
-      after.src = `assets/pairs/${p.img}-apres.${p.ext || 'webp'}`;
-      await Promise.all([before.decode(), after.decode()]).catch(() => {});
-      if (hotspots[current] !== h) return;
-      media.dataset.state = 'compare';
-      $('#media-tag').textContent = p.label || '';
-      slider.value = 50; panel.style.setProperty('--split', '50%');
+    if (!h.pairs?.length) {
+      media.dataset.state = 'empty';
       return;
     }
-    media.classList.remove('land');
-    const photo = h.photos.length ? h.photos[photoIdx % h.photos.length] : null;
-    $('#photo-next').hidden = h.photos.length < 2;
+    const p = h.pairs[photoIdx % h.pairs.length];
+    const before = $('#img-before'), after = $('#img-after');
+    $('#photo-next').hidden = h.pairs.length < 2;
     media.dataset.state = 'loading';
-    const render = await renderFor(h.id);
-    if (hotspots[current] !== h) return;
-    if (photo) {
-      before.src = `assets/photos/${photo}.jpg`;
-      await before.decode().catch(() => {});
+    media.style.setProperty('--ratio', p.ratio);
+    $('#media-tag').textContent = p.label;
+    before.src = `assets/pairs/${p.img}-avant.${p.ext}`;
+    after.src = `assets/pairs/${p.img}-apres.${p.ext}`;
+    try {
+      await Promise.all([before.decode(), after.decode()]);
+    } catch {
+      if (request === mediaRequest) media.dataset.state = 'empty';
+      return;
     }
-    if (render) { after.src = render; }
-    media.dataset.state = render && photo ? 'compare' : render ? 'render' : photo ? 'photo' : 'empty';
-    $('#media-tag').textContent = render ? '' : photo ? 'Existant · photo du site' : 'Vue 3D du projet';
-    slider.value = 50; panel.style.setProperty('--split', '50%');
+    if (request !== mediaRequest) return;
+    media.dataset.state = 'compare';
+    slider.value = 50;
+    panel.style.setProperty('--split', '50%');
   }
 
   function select(k, pi = 0) {
-    if (k < 0) return;
+    if (!hotspots[k]) return;
     const h = hotspots[k];
     current = k; photoIdx = pi;
+    document.body.classList.add('explored', 'panel-open');
+    panel.inert = false;
     pins.forEach((p, i) => p.classList.toggle('active', i === k));
     markList(k);
     $('#p-index').textContent = `${h.n} / ${String(hotspots.length).padStart(2, '0')}`;
     $('#p-chapter').textContent = CHAPTERS.find((c) => c.id === h.chapter).label;
-    $('#p-title').innerHTML = `${h.title}. <span>${h.sub}</span>`;
+    const title = $('#p-title');
+    title.textContent = h.title;
+    if (h.sub) {
+      const area = document.createElement('span');
+      area.textContent = ' ' + h.sub;
+      title.append(area);
+    }
     $('#p-caption').textContent = h.caption;
     $('#p-changes').innerHTML = h.changes.map((c) => `<li>${c}</li>`).join('');
-    $('#p-prompt').textContent = h.prompt;
     panel.classList.remove('in'); void panel.offsetWidth; panel.classList.add('in');
     body.scrollTop = 0; requestAnimationFrame(scrollHints);
-    document.body.classList.add('panel-open');
+    if (!narrow.matches) listButtons[k].scrollIntoView({ block: 'nearest' });
     setPeek(true); requestAnimationFrame(measurePeek);
     fillMedia(h);
     setChapter(h.chapter);
@@ -220,6 +216,8 @@ export function createUI({ hotspots, onSelect, onOverview, onMode, onClose }) {
   }
   function close() {
     current = -1;
+    panel.inert = true;
+    mediaRequest++;
     pins.forEach((p) => p.classList.remove('active'));
     markList(-1);
     panel.classList.remove('in');
@@ -403,20 +401,21 @@ export function createUI({ hotspots, onSelect, onOverview, onMode, onClose }) {
     gi = (i + PAIRS.length) % PAIRS.length;
     const p = PAIRS[gi], h = hotspots[p.k];
     $('.g-index', gal).textContent = `${String(gi + 1).padStart(2, '0')} / ${String(PAIRS.length).padStart(2, '0')}`;
-    $('.g-title', gal).innerHTML = `${p.label} <span>· ${h.n} ${h.title}</span>`;
+    $('.g-title', gal).innerHTML = `${p.label} <span>· ${h.n} ${h.short}</span>`;
     clearTimeout(flipTimer); touched = false;
     // A card brought in from the deck arrives on the project side, as it floated. On opening, the
     // card shows the site as it is, then turns to the project.
     tiltTo(fromDeck ? REST : -REST, 0, true);
     // the small pictures first (already loaded for the deck), then the full ones once decoded
-    gFrame.classList.toggle('land', !!p.land);
+    gFrame.style.setProperty('--ratio', p.ratio);
+    gFrame.classList.toggle('land', p.land);
     gBefore.src = thumb(p.img, 'avant'); gAfter.src = thumb(p.img, 'apres');
     const full = ['avant', 'apres'].map((side) => { const im = new Image(); im.src = `assets/pairs/${p.img}-${side}.${p.ext || 'webp'}`; return im; });
     if (!fromDeck) {
       if (reduced) settle(1);
       else flipTimer = setTimeout(() => { if (!touched) settle(1); }, 900);
     }
-    await Promise.all(full.map((im) => im.decode())).catch(() => {});
+    try { await Promise.all(full.map((im) => im.decode())); } catch { return; }
     if (PAIRS[gi] !== p || !galOpen) return;
     gBefore.src = full[0].src; gAfter.src = full[1].src;
     const n = PAIRS[(gi + 1) % PAIRS.length]; // warm the next pair
@@ -452,6 +451,7 @@ export function createUI({ hotspots, onSelect, onOverview, onMode, onClose }) {
   gal.addEventListener('click', (e) => { if (e.target === gal || e.target.matches('.g-deck, .g-stage, .g-foot, .g-head, .g-sides')) closeGallery(); });
 
   addEventListener('keydown', (e) => {
+    if (e.key.startsWith('Arrow') && e.target.matches?.('input, select')) return;
     if (galOpen) {
       if (e.key === 'Escape') closeGallery();
       if (e.key === 'ArrowRight') bring(gi + 1);
@@ -480,7 +480,10 @@ export function createUI({ hotspots, onSelect, onOverview, onMode, onClose }) {
     placePin,
     get callouts() { return callouts; },
     setMode(m) {
-      seg.querySelectorAll('button').forEach((b) => b.classList.toggle('active', b.dataset.mode === m));
+      seg.querySelectorAll('button').forEach((b) => {
+        b.classList.toggle('active', b.dataset.mode === m);
+        b.setAttribute('aria-pressed', String(b.dataset.mode === m));
+      });
       seg.dataset.mode = m;
       document.body.dataset.mode = m;
     },

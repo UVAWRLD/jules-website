@@ -246,6 +246,12 @@ export async function buildPines(img, { minX, minZ, W, D, heightAt, avoid = () =
     spots.push([jx, jz]);
   }
 
+  // Retained pines on the plan, shared by both variants. Their trunks sit just
+  // beyond the finished deck and paving, inside the orthophoto exclusion zone.
+  for (const [x, z] of [[.31, 16.47], [.63, 21.44], [-.48, 25.93], [4.73, 28.86]]) {
+    spots.push([CLUB.x + x, CLUB.z + z]);
+  }
+
   const tl = new THREE.TextureLoader();
   const bark = tl.load('assets/pine/bark_diff.jpg'), barkN = tl.load('assets/pine/bark_nor.jpg');
   bark.colorSpace = THREE.SRGBColorSpace;

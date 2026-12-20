@@ -13,20 +13,21 @@ import * as THREE from 'three';
 //   weather  strength of dirt, rain streaks and splash at the foot of walls (default 1)
 //   grey     how much the wood silvers in the sun (teak)
 //   relief   strength of the normal map (default 1)
-//   hi       has 2048 px colour and normal maps in hi/, loaded on computers (phones keep 1024)
+//   hi       has 2048 px colour and normal maps in hi/, shared by all devices
 const SETS = {
   stone:      { id: 'stone', relief: 1.8, hi: true, metres: 2.0 },
   concrete:   { id: 'concrete', relief: 1.5, hi: true, metres: 2.4, scatter: [0.25, 0.25] },
   crepi:      { id: 'crepi', relief: 1.4, metres: 2.0, detail: true, scatter: [0, 0], weather: 1.3 },
-  render:     { id: 'render', relief: 1.3, hi: true, metres: 1.5, detail: true, scatter: [0, 0], weather: 1.2 },
+  render:     { id: 'render', relief: 1.3, metres: 1.5, detail: true, scatter: [0, 0], weather: 1.2 },
   alu:        { id: 'alu', metres: 1.0, weather: 0.35 },
-  teak:       { id: 'teak', relief: 1.6, hi: true, metres: 2.0, grey: 0.45, weather: 1.2,
+  teak:       { id: 'teak', relief: 1.6, metres: 2.0, grey: 0.45, weather: 1.2,
                 boards: [0.0757, 0.1489, 0.2222, 0.2964, 0.3726, 0.4478, 0.5269, 0.603, 0.6821, 0.7612, 0.8394, 0.9185, 0.9995] },
   oak:        { id: 'oak', relief: 1.3, hi: true, metres: 2.4, weather: 0.4, boards: Array.from({ length: 11 }, (_, k) => k / 11) },
   roof:       { id: 'roof', relief: 1.4, hi: true, metres: [14 * 0.235, 2.4], scatter: [1 / 14, 1 / 6], weather: 1.4 }, // one column = one canal-tile pitch
   tiles:      { id: 'terracotta', relief: 1.5, metres: 2.0, scatter: [0.1, 0.1] },
   paving:     { id: 'paving', relief: 1.6, metres: 2.5, weather: 1.3 },
   asphalt:    { id: 'asphalt', metres: 1.6, detail: true, scatter: [0, 0], weather: 1.5 },
+  gravel:     { id: 'gravel', metres: 2.7, scatter: [0, 0] },
   slab:       { id: 'slab', metres: 2.0, detail: true, scatter: [0, 0] },
   courtHard:  { id: 'court-hard', metres: 2.0 },
   courtClay:  { id: 'court-clay', metres: 2.0 },

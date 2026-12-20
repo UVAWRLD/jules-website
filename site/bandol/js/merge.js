@@ -50,12 +50,18 @@ function materialKey(m) {
   return parts.join('|');
 }
 function dedupeMaterials(root) {
-  const canon = new Map();
+  // A furniture set can share one material across hundreds of meshes.
+  // Compute its signature once per merge, before any scene shader patches.
+  const canon = new Map(), resolved = new Map();
   root.traverse((o) => {
     if (!o.isMesh || o.userData.figure || Array.isArray(o.material)) return;
-    const k = materialKey(o.material);
-    if (!canon.has(k)) canon.set(k, o.material);
-    else if (canon.get(k) !== o.material) o.material = canon.get(k);
+    const m = o.material;
+    if (!resolved.has(m)) {
+      const k = materialKey(m);
+      if (!canon.has(k)) canon.set(k, m);
+      resolved.set(m, canon.get(k));
+    }
+    o.material = resolved.get(m);
   });
 }
 
