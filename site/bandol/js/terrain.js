@@ -10,7 +10,7 @@ const SEA = 0.12; // waterline
 // IGN photo pixel -> drone survey pixel, fitted on the six tennis courts (residuals under 1 px)
 const DRONE_X = [-0.54465, -0.3649, 1825.66672], DRONE_Y = [0.36121, -0.54574, 680.24478];
 
-export async function buildTerrain(scene, { ortho, terrain, buildings, avoid }) {
+export async function buildTerrain(scene, { ortho, terrain, buildings, avoid, survey = false }) {
   const G = terrain.grid;
   const [minX, minZ] = terrain.min, [maxX, maxZ] = terrain.max;
   const W = maxX - minX, D = maxZ - minZ;
@@ -163,6 +163,7 @@ export async function buildTerrain(scene, { ortho, terrain, buildings, avoid }) 
   const ground = new THREE.Mesh(geo, mat);
   ground.receiveShadow = true;
   ground.name = 'terrain';
+  ground.renderOrder = 20; // let the building and courts occlude the survey first
   scene.add(ground);
 
   // --- Slab sides (cut-earth look) ----------------------------------------
@@ -216,6 +217,8 @@ export async function buildTerrain(scene, { ortho, terrain, buildings, avoid }) 
   );
   const wm = water.material;
   wm.userData.uTime = uTime;
+  // These shader-only textures do not occur in standard material slots.
+  wm.addEventListener('dispose', () => { depthTex.dispose(); drone.dispose(); });
   wm.userData.clay = { color: [0.66, 0.76, 0.84], amt: 0.85 };
   const uBox = { value: new THREE.Vector4(minX, minZ, W, D) };
   wm.onBeforeCompile = (sh) => {
@@ -299,13 +302,16 @@ export async function buildTerrain(scene, { ortho, terrain, buildings, avoid }) 
   const pines = await buildPines(ortho.image, { minX, minZ, W, D, heightAt, avoid });
   scene.add(pines);
 
-  const dp = [];
-  for (let zz = minZ + 1; zz < maxZ - 1; zz += 0.8) for (let x = minX + 1; x < maxX - 1; x += 0.8) {
-    if (Math.hypot(x - CLUB.x, zz - CLUB.z) > 230) continue;
-    dp.push(x + (Math.random() - 0.5) * 0.35, Math.max(heightAt(x, zz), 0.15) + 0.08, zz + (Math.random() - 0.5) * 0.35);
+  let dotsGeo;
+  if (survey) {
+    const dp = [];
+    for (let zz = minZ + 1; zz < maxZ - 1; zz += 0.8) for (let x = minX + 1; x < maxX - 1; x += 0.8) {
+      if (Math.hypot(x - CLUB.x, zz - CLUB.z) > 230) continue;
+      dp.push(x + (Math.random() - 0.5) * 0.35, Math.max(heightAt(x, zz), 0.15) + 0.08, zz + (Math.random() - 0.5) * 0.35);
+    }
+    dotsGeo = new THREE.BufferGeometry();
+    dotsGeo.setAttribute('position', new THREE.Float32BufferAttribute(dp, 3));
   }
-  const dotsGeo = new THREE.BufferGeometry();
-  dotsGeo.setAttribute('position', new THREE.Float32BufferAttribute(dp, 3));
 
   return { heightAt, clubY, water, ground, dotsGeo, groundGeo: geo, neighbours, pines, shore, extent: { minX, minZ, maxX, maxZ } };
 }

@@ -29,8 +29,6 @@ function materials(v) {
     plastic: std({ color: 0xf2f2ee, roughness: 0.5 }),
     rattan: std({ color: 0xb48a5a, roughness: 0.95 }),
     tableTop: std({ color: 0xe6d6bb, roughness: 0.6 }),
-    teak: pbr('teak'), // beige teak boards
-    skirt: pbr('teak', { color: 0xcbbca9 }), // deck skirting boards, out of the sun so a little darker
     oak: pbr('oak'),
     asphalt: pbr('asphalt'),
     paint: std({ color: 0xf5f3ee, roughness: 0.7 }),
@@ -54,6 +52,9 @@ function materials(v) {
       fascia: std({ color: 0xefe7da, roughness: 0.8 }),
     });
   } else {
+    // Legacy deck finishes only belong to the old proposal.
+    m.teak = pbr('teak');
+    m.skirt = pbr('teak', { color: 0xcbbca9 });
     Object.assign(m, {
       wallA: pbr('concrete'),
       wallB: pbr('stone'),

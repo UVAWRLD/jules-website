@@ -6,9 +6,10 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { HighlightPass } from './glow.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { CLUB, COLORS, HOTSPOTS, GEO, PADEL, TENNIS_SURFACE, NOT_TENNIS } from './config.js';
+import { siteVisibility } from './visibility.js';
 import { buildTerrain } from './terrain.js';
 import { buildClubhouse, setProps } from './clubhouse.js';
 import { createUI } from './ui.js';
@@ -35,7 +36,8 @@ const $ = (s) => document.querySelector(s);
 // --- Renderer, scene, camera --------------------------------------------------
 const canvas = $('#scene');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
+const density = () => Math.min(devicePixelRatio, 1.75, Math.max(1, Math.sqrt(4e6 / (innerWidth * innerHeight))));
+renderer.setPixelRatio(density());
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -91,11 +93,29 @@ let loaded = 0; const TOTAL = 13; // includes the first frame
 const step = (p) => p.then((v) => { const f = ++loaded / TOTAL; pct.textContent = String(Math.round(f * 100)).padStart(2, '0'); document.body.style.setProperty('--p', f.toFixed(3)); return v; });
 const json = (url) => fetch(url).then((r) => r.json());
 const gltf = new GLTFLoader();
+// Use the same pinned Three release as the import map. Keep the originals
+// available for browsers or site policies without WebAssembly / blob workers.
+const draco = typeof Worker !== 'undefined' && typeof WebAssembly !== 'undefined'
+  ? import('three/addons/loaders/DRACOLoader.js').then(({ DRACOLoader }) => new DRACOLoader()
+    .setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.171.0/examples/jsm/libs/draco/gltf/')
+    .setWorkerLimit(2)).catch(() => null)
+  : null;
+let compressedModels = 0;
 // Models ship as glTF JSON + base64 buffer text (the host serves neither .gltf/.bin nor .glb);
 // GLTFLoader reads the decoded buffer via a temporary object URL.
 async function model(name) {
   try {
     const base = `assets/models/${name}/`;
+    if (name !== 'tennis_racket' && draco) {
+      const decoder = await draco;
+      if (decoder) {
+        try {
+          const asset = await new GLTFLoader().setDRACOLoader(decoder).loadAsync(base + name + '.draco.json');
+          compressedModels++;
+          return asset.scene;
+        } catch (error) { console.warn('Draco fallback', name, error); }
+      }
+    }
     const [doc, b64] = await Promise.all([json(base + name + '.json'), fetch(base + name + '.bin.txt').then((r) => r.text())]);
     const raw = atob(b64.trim()), bin = new Uint8Array(raw.length);
     for (let i = 0; i < raw.length; i++) bin[i] = raw.charCodeAt(i);
@@ -110,7 +130,7 @@ async function model(name) {
   } catch (e) { console.warn('model', name, e); return null; }
 }
 
-const [ortho, terrain, site, buildings, hdr, , gilera, vespa, padelRacket, tennisRacket] = await Promise.all([
+const [ortho, terrain, site, buildings, hdr, textureSets, gilera, vespa, padelRacket, tennisRacket] = await Promise.all([
   step(new THREE.TextureLoader().loadAsync('assets/ortho.jpg')),
   step(json('data/terrain.json')),
   step(json('data/site.json')),
@@ -118,7 +138,7 @@ const [ortho, terrain, site, buildings, hdr, , gilera, vespa, padelRacket, tenni
   // the real high-dynamic-range sky (not an 8-bit copy): bright sun glints on glass, alu and zinc; also lights the photo render
   step(new RGBELoader().setDataType(THREE.FloatType).loadAsync('assets/hdri/lenong_2_1k.hdr').then((t) => { t.mapping = THREE.EquirectangularReflectionMapping; return t; })
     .catch(() => new THREE.TextureLoader().loadAsync('assets/hdri/lenong_2_1k.jpg').then((t) => { t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.SRGBColorSpace; return t; })).catch(() => null)),
-  step(loadPBR(renderer, { hi: true })),
+  step(loadPBR(renderer, { hi: true, omit: ['teak', 'alu'] })),
   step(model('gilera_runner')),
   step(model('vespa')),
   step(model('padel_racket')),
@@ -128,8 +148,11 @@ const [ortho, terrain, site, buildings, hdr, , gilera, vespa, padelRacket, tenni
     document.fonts.load('400 16px Geist'), document.fonts.load('400 16px "Geist Mono"'), document.fonts.load('400 32px "Instrument Serif"'),
   ]).catch(() => {})),
 ]);
+(await draco)?.dispose();
+if (measure) console.info('Draco models loaded', compressedModels);
 ortho.colorSpace = THREE.SRGBColorSpace;
 ortho.anisotropy = renderer.capabilities.getMaxAnisotropy();
+let environment;
 if (hdr) {
   const pm = new THREE.PMREMGenerator(renderer);
   // The sun in this sky reaches ~113,000, past the largest half float (65,504) that the environment
@@ -143,7 +166,8 @@ if (hdr) {
     Object.assign(src, { mapping: hdr.mapping, colorSpace: hdr.colorSpace, flipY: hdr.flipY, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
     src.needsUpdate = true;
   }
-  scene.environment = pm.fromEquirectangular(src).texture;
+  environment = pm.fromEquirectangular(src);
+  scene.environment = environment.texture;
   if (src !== hdr) src.dispose();
   scene.environmentIntensity = 0.7;
   scene.environmentRotation.y = 2.2;
@@ -157,7 +181,8 @@ const padelFrames = PADEL.map((d) => ({ c: new THREE.Vector2(d.x, d.z), ang: d.a
 const frames = [...tennis.map((t) => t.f), ...padelFrames];
 const avoid = (x, z) => frames.some((f) => inFrame(f, x, z, 3));
 
-const world = await buildTerrain(scene, { ortho, terrain, buildings, avoid });
+const world = await buildTerrain(scene, { ortho, terrain, buildings, avoid, survey });
+const updateVisibility = siteVisibility(world);
 const Y0 = world.clubY;
 GROUND.value = Y0;
 const clubOrigin = new THREE.Vector3(CLUB.x, Y0, CLUB.z);
@@ -239,7 +264,7 @@ if (!/[?&]off=[^&]*merge/.test(location.search)) {
   console.info('merged meshes', st.map((x) => `${x.before}→${x.after}`).join(' · '));
 }
 const settleVariants = () => { clubs.before.root.visible = mode === 'before'; clubs.after.root.visible = mode === 'after'; shadowDirty = true; };
-const SCAN_FROM = CLUB.x - 10, SCAN_TO = CLUB.x + 39;
+const SCAN_FROM = CLUB.x - 54, SCAN_TO = CLUB.x + 39;
 let mode = 'after';
 let scan = null; // { from, to, t0, dur }
 
@@ -248,6 +273,7 @@ setClip(1e4);
 
 function setMode(next, animate = true) {
   if (next === mode && (animate || !scan)) return;
+  wake();
   mode = next;
   ui.setMode(mode);
   const to = mode === 'after' ? SCAN_TO : SCAN_FROM;
@@ -269,6 +295,7 @@ function setMode(next, animate = true) {
 // level 0: the ground floor, roofs and upper storey lifted off; level 1: the R+1, only its gable roof lifted.
 let interior = false, level = 0;
 function setInterior(on, lv = 0) {
+  wake();
   interior = on; level = on ? lv : 0;
   const up = on && level === 1;
   const c = clubs.after;
@@ -291,6 +318,7 @@ fitOverview();
 let fly = null;
 const easeOut = (t) => (t >= 1 ? 1 : 1 - Math.pow(2, -10 * t));
 function flyTo(pos, target, dur = 1700) {
+  wake();
   if (reduced) dur = 1;
   fly = { p0: camera.position.clone(), t0: controls.target.clone(), p1: pos.clone(), t1: target.clone(), s: performance.now(), dur };
   controls.enabled = false;
@@ -357,22 +385,37 @@ const lastM = new Float64Array(16), lastP = new Float64Array(16);
 const readout = $('#coords');
 let lastReadout = '';
 // Keep the frame rate up: step the resolution down when frames run long, back up when there is room.
-const PR_MAX = Math.min(devicePixelRatio, 1.75), PR_MIN = Math.min(PR_MAX, 1);
+let PR_MAX = density();
 let pr = PR_MAX, frameAvg = 1 / 60, prCheck = 0, prDown = 0;
 function adaptResolution(dt, now) {
-  if (intro || dt > 0.25 || document.hidden || still > 5) return;
+  if (innerWidth <= 720 || intro || dt > 0.25 || document.hidden || still > 5) return;
   frameAvg += (dt - frameAvg) * 0.05;
   if (now - prCheck < 1500) return;
   prCheck = now;
+  const floor = Math.min(PR_MAX, 1.25);
   let next = pr;
-  if (frameAvg > 1 / 42 && pr > PR_MIN) { next = Math.max(PR_MIN, pr - 0.25); prDown = now; }
+  if (frameAvg > 1 / 42 && pr > floor) { next = Math.max(floor, pr - 0.25); prDown = now; }
   else if (frameAvg < 1 / 57 && pr < PR_MAX && now - prDown > 12000) next = Math.min(PR_MAX, pr + 0.25);
   if (next === pr) return;
   pr = next;
   renderer.setPixelRatio(pr); composer.setPixelRatio(pr);
-  renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight);
 }
+// Sleep once the fitted view has settled. OrbitControls, the sheet, the
+// gallery and scripted flights can all wake it without a polling loop.
+let sleeping = false, stopped = false, showLast = null;
+function wake() {
+  if (!sleeping || stopped) return;
+  sleeping = false;
+  still = 0;
+  clock.getDelta();
+  requestAnimationFrame(tick);
+}
+controls.addEventListener('start', wake);
+controls.addEventListener('change', wake);
+const observeState = new MutationObserver(wake);
+observeState.observe(document.body, { attributes: true, attributeFilter: ['class'] });
 function tick() {
+  if (stopped) return;
   if (bench && !bench.start(tick)) return;
   const dt = clock.getDelta();
   const now = performance.now();
@@ -449,19 +492,21 @@ function tick() {
   // Avant / Après open: the scene behind the card fades to grey and goes soft, more so towards the edges.
   {
     const open = document.body.classList.contains('gallery-open');
-    const g = galK + ((open ? 1 : 0) - galK) * Math.min(1, dt * 6);
-    galK = Math.abs((open ? 1 : 0) - g) < 0.002 ? (open ? 1 : 0) : g;
-    galRest = open && galK === 1 ? galRest + 1 : 0;
-    renderer.getDrawingBufferSize(galSize);
-    const px = galK * 3.2 * renderer.getPixelRatio(); // px between taps at the corners
-    galPasses.forEach((p, i) => {
-      p.enabled = galK > 0;
-      const k = px * (i < 2 ? 1 : 0.5);
-      p.uniforms.dir.value.set(i % 2 ? 0 : k / galSize.x, i % 2 ? k / galSize.y : 0);
-      p.uniforms.aspect.value = galSize.x / galSize.y;
-      p.uniforms.grey.value = i === 3 ? galK : 0;
-      p.uniforms.tone.value.copy(document.body.classList.contains('clay') ? GAL_TONE.clay : GAL_TONE.real);
-    });
+    if (open || galK) {
+      const g = galK + ((open ? 1 : 0) - galK) * Math.min(1, dt * 6);
+      galK = Math.abs((open ? 1 : 0) - g) < 0.002 ? (open ? 1 : 0) : g;
+      galRest = open && galK === 1 ? galRest + 1 : 0;
+      renderer.getDrawingBufferSize(galSize);
+      const px = galK * 3.2 * renderer.getPixelRatio(); // px between taps at the corners
+      galPasses.forEach((p, i) => {
+        p.enabled = galK > 0;
+        const k = px * (i < 2 ? 1 : 0.5);
+        p.uniforms.dir.value.set(i % 2 ? 0 : k / galSize.x, i % 2 ? k / galSize.y : 0);
+        p.uniforms.aspect.value = galSize.x / galSize.y;
+        p.uniforms.grey.value = i === 3 ? galK : 0;
+        p.uniforms.tone.value.copy(document.body.classList.contains('clay') ? GAL_TONE.clay : GAL_TONE.real);
+      });
+    }
   }
 
   world.water.material.userData.uTime.value = measure ? 0 : now / 1000;
@@ -482,14 +527,14 @@ function tick() {
     view.x += (tx - view.x) * Math.min(1, dt * 5);
     view.y += (ty - view.y) * Math.min(1, dt * 5);
     if (Math.abs(view.x) + Math.abs(view.y) > 0.5) camera.setViewOffset(innerWidth, innerHeight, view.x, view.y, innerWidth, innerHeight);
-    else if (camera.view) camera.clearViewOffset();
+    else if (camera.view?.enabled) camera.clearViewOffset();
   }
 
   // pins
   const w = innerWidth, h = innerHeight;
   // During inspection, clear the centre so labels don't cover the fitted room.
   const showPins = !currentStop && !match && document.body.classList.contains('explored');
-  HOTSPOTS.forEach((hs, k) => {
+  if (showPins || showLast !== showPins) HOTSPOTS.forEach((hs, k) => {
     const show = showPins && !hs.interior;
     hs._line.visible = show;
     if (!show) { ui.placePin(k, 0, 0, false); return; }
@@ -498,9 +543,11 @@ function tick() {
     ui.placePin(k, (v3.x * .5 + .5) * w, (-v3.y * .5 + .5) * h, visible);
   });
 
+  showLast = showPins;
+
   // material callouts follow their anchors
   ui.callouts.forEach((c) => {
-    v3.copy(local(...c.at)).project(camera);
+    v3.copy(c.world ??= local(...c.at)).project(camera);
     c.el.style.transform = `translate3d(${((v3.x * 0.5 + 0.5) * w).toFixed(1)}px, ${((-v3.y * 0.5 + 0.5) * h).toFixed(1)}px, 0)`;
     c.el.classList.toggle('off', v3.z > 1 || Math.abs(v3.x) > 1 || Math.abs(v3.y) > 1);
   });
@@ -547,13 +594,28 @@ function tick() {
     renderer.setPixelRatio(pr); composer.setPixelRatio(pr);
     frameAvg = 1 / 60; prCheck = now;
   }
-  if (!photo.render() && !rest && !held) composer.render();
+  if (!photo.render() && !rest && !held) {
+    updateVisibility(photo.active ? null : camera, renderer.shadowMap.needsUpdate);
+    drawFrame();
+  }
   bench?.finish();
+  if (!measure && !match && !photo.active && !fly && !scan && !intro && !sweep &&
+      (held || (still > 30 && (currentStop || !world.water.geometry.drawRange.count)))) {
+    sleeping = true;
+    return;
+  }
   requestAnimationFrame(tick);
 }
 
 addEventListener('resize', () => {
   if (fixedBench) return;
+  wake();
+  PR_MAX = density();
+  if (!measure && pr !== PR_MAX) {
+    pr = PR_MAX;
+    renderer.setPixelRatio(pr);
+    composer.setPixelRatio(pr);
+  }
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
@@ -570,7 +632,17 @@ addEventListener('resize', () => {
 
 // --- Post: MSAA buffer, ground-contact AO, tone mapping -----------------------------
 const rt = new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: 4 });
+// Preserve four samples on the scene. Fullscreen passes draw continuous
+// triangles and never need multisampling or a second depth buffer.
 const composer = new EffectComposer(renderer, rt);
+composer.renderTarget1.samples = 0;
+composer.renderTarget1.depthBuffer = false;
+function drawFrame() {
+  // The number of enabled post passes can change between frames.
+  composer.readBuffer = composer.renderTarget2;
+  composer.writeBuffer = composer.renderTarget1;
+  composer.render();
+}
 composer.setPixelRatio(renderer.getPixelRatio());
 composer.setSize(innerWidth, innerHeight);
 composer.addPass(new RenderPass(scene, camera));
@@ -578,9 +650,6 @@ const gtao = new GTAOPass(scene, camera, innerWidth, innerHeight);
 gtao.updateGtaoMaterial({ radius: .83, distanceExponent: 1.4, thickness: .64, scale: 1.0, samples: 12 });
 gtao.blendIntensity = .64;
 composer.addPass(gtao);
-// Bloom: only what is brighter than white in the HDR buffer (sun glints on glass, alu, water) gets a soft halo.
-const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.18, 0.5, 1.1);
-composer.addPass(bloom);
 // Tilt-shift: a gentle diorama blur above and below the focus band, stronger the further out we are.
 const tiltH = new ShaderPass(HorizontalTiltShiftShader), tiltV = new ShaderPass(VerticalTiltShiftShader);
 tiltH.uniforms.r.value = tiltV.uniforms.r.value = 0.52;
@@ -606,19 +675,23 @@ const RadialSoft = {
 const GAL_TONE = { real: new THREE.Color(0x0d0c0b), clay: new THREE.Color(0xf4f2ee) };
 const galPasses = [0, 1, 2, 3].map(() => { const p = new ShaderPass(RadialSoft); p.enabled = false; composer.addPass(p); return p; });
 const galSize = new THREE.Vector2();
-composer.addPass(new OutputPass());
+const output = new OutputPass(), bloom = new HighlightPass(output);
+composer.addPass(bloom);
+composer.addPass(output);
 
 // --- Rendu photo: the same view, path traced (see photo.js) ---------------------------
 const photo = createPhotoMode({
   renderer, scene, camera, sun,
   env: hdr?.isDataTexture ? hdr : null,
   isClay: () => reveal.uClay.value > 0.5,
-  raster: () => composer.render(),
+  raster: drawFrame,
   onEnter() {
+    wake();
+    updateVisibility(null); // the tracer needs off-camera reflections and bounce light
     fly = null; controls.autoRotate = false; controls.enabled = false;
     if (scan) { setClip(mode === 'after' ? 1e4 : -1e4); reveal.uCut.value.z = 0; scan = null; ui.setScan(null); settleVariants(); }
   },
-  onExit() { controls.enabled = true; },
+  onExit() { controls.enabled = true; still = 0; },
 });
 $('#photo-btn').addEventListener('click', () => photo.enter());
 
@@ -656,6 +729,7 @@ function applyLook(t) {
   document.body.classList.toggle('look-real', t < 0.5);
 }
 function setLook(v) {
+  wake();
   if (sweep) { sweep = 0; reveal.uReal.value = -100; }
   clayTarget = v === 'clay' ? 1 : 0;
   setLookUI(v);
@@ -676,7 +750,7 @@ function surfaceDots(roots, perM2, cap) {
   const out = [], p = new THREE.Vector3();
   const meshes = [];
   roots.forEach((r) => r.traverse((o) => {
-    if (!o.isMesh || o.isInstancedMesh || o.userData.figure || o.userData.glass || o.userData.photoOnly || o.material?.transparent || !o.visible) return;
+    if (!o.isMesh || o.isInstancedMesh || o.userData.figure || o.userData.glass || o.material?.transparent || !o.visible) return;
     meshes.push(o);
   }));
   const samplers = meshes.map((o) => {
@@ -706,7 +780,7 @@ for (const c of Object.values(clubs)) c.root.traverse((o) => {
   (Array.isArray(o.material) ? o.material : o.material ? [o.material] : []).forEach((m) => { m.userData.clay = { amt: 0 }; m.userData.fresh = true; });
 });
 leadMat.userData.clay = { amt: 0 };
-patchScene(scene);
+patchScene(scene, survey);
 let intro = 0;
 // The normal visit opens directly in Projet. The long site survey is still
 // available with ?survey for presentations, without its cost on the default path.
@@ -734,7 +808,7 @@ async function warmUp() {
       .catch(e => console.warn('warm-up', e));
   }
   renderer.shadowMap.needsUpdate = true;
-  composer.render();
+  drawFrame();
 }
 await step(warmUp());
 const match = setupMatch();
@@ -863,3 +937,34 @@ function setupMatch() {
 
 // Debug hook for the browser console.
 window.__bandol = { renderer, bloom, hdr, photo, get match() { return match; }, courtSound, heightAt: (x, z) => world.heightAt(x, z), camera, controls, scene, setMode, setInterior, goOverview, go: (id) => goHotspot(HOTSPOTS.find((h) => h.id === id)), local, reveal, composer, get gtao() { return gtao; } };
+
+
+// A persisted page may be revived by Back with its WebGL context intact.
+// On a real exit release each shared GPU resource exactly once.
+addEventListener('pagehide', event => {
+  if (event.persisted || stopped) return;
+  stopped = true;
+  observeState.disconnect();
+  controls.dispose();
+  photo.exit();
+  const assets = new Set([bgTex, hdr, environment, sun.shadow]);
+  const material = m => {
+    if (!m || assets.has(m)) return;
+    assets.add(m);
+    for (const value of Object.values(m)) if (value?.isTexture) assets.add(value);
+  };
+  for (const set of Object.values(textureSets)) {
+    for (const value of Object.values(set)) if (value?.isTexture) assets.add(value);
+  }
+  scene.traverse(o => {
+    if (o.geometry) assets.add(o.geometry);
+    if (o.isInstancedMesh) assets.add(o);
+    if (Array.isArray(o.material)) o.material.forEach(material);
+    else material(o.material);
+    material(o.customDepthMaterial);
+  });
+  for (const asset of assets) asset?.dispose();
+  for (const pass of composer.passes) pass.dispose?.();
+  composer.dispose();
+  renderer.dispose();
+});

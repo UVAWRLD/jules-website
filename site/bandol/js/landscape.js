@@ -92,6 +92,7 @@ function turf(root, groundAt, rand) {
     vertexColors: true, color: new THREE.Color(1.55, 1.57, 1.5), roughness: .96 });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true;
+  mesh.renderOrder = 10;
   root.add(mesh);
 }
 

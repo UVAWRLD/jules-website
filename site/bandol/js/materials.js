@@ -52,9 +52,10 @@ async function load(url, color, metres, aniso) {
   return t;
 }
 
-export async function loadPBR(renderer, { hi = false } = {}) {
+export async function loadPBR(renderer, { hi = false, omit = [] } = {}) {
   const aniso = Math.min(16, renderer.capabilities.getMaxAnisotropy());
   await Promise.all(Object.entries(SETS).map(async ([key, { id, metres, hi: big }]) => {
+    if (omit.includes(key)) return;
     const base = `assets/tex/${id}/`, sharp = base + (hi && big ? 'hi/' : '');
     const [map, normalMap, orm] = await Promise.all([
       load(sharp + 'diff.jpg', true, metres, aniso),

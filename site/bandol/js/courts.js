@@ -16,6 +16,15 @@ function slabGeometry(w, d, l) {
   const top = g.attributes.uv.array.slice(16, 24);
   worldUV(g);
   g.attributes.uv.array.set(top, 16);
+  // BoxGeometry orders +Y third. Keep its painted UVs and draw all five
+  // concrete faces as a single contiguous group, preserving winding.
+  const indices = g.index.array;
+  const cap = indices.slice(12, 18);
+  indices.copyWithin(12, 18);
+  indices.set(cap, 30);
+  g.clearGroups();
+  g.addGroup(0, 30, 0);
+  g.addGroup(30, 6, 1);
   return g;
 }
 // Court surface: the painted canvas (colours and lines) over a real material: its normal and
@@ -28,6 +37,7 @@ function courtSurface(tex, key, W, L) {
   mat.normalMap = tile(s.normalMap);
   mat.roughnessMap = mat.aoMap = tile(s.orm);
   const detail = tile(s.map);
+  mat.addEventListener('dispose', () => detail.dispose());
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.detailMap = { value: detail };
     sh.fragmentShader = 'uniform sampler2D detailMap;\n' + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
@@ -188,7 +198,7 @@ export function tennisCourt(pts, surface, heightAt, { fenceSkip = () => false } 
   const tex = surfaceTexture({ W, L, outer: S.outer, inner: S.inner, line: S.line, kind: 'tennis' });
   const top = courtSurface(tex, surface === 'clay' ? 'courtClay' : 'courtHard', W, L);
   top.userData.clay = { amt: 0.72 };
-  const slab = new THREE.Mesh(slabGeometry(W, depth, L), [SLAB(), SLAB(), top, SLAB(), SLAB(), SLAB()]);
+  const slab = new THREE.Mesh(slabGeometry(W, depth, L), [SLAB(), top]);
   slab.position.y = -depth / 2; slab.receiveShadow = true;
   g.add(slab);
   g.add(net(12.8));
@@ -218,7 +228,7 @@ export function padelCourt({ x, z, ang = 0, color = '#3f7fa0' }, heightAt) {
   const tex = surfaceTexture({ W: 11, L: 21, outer: color, kind: 'padel' });
   const turf = courtSurface(tex, 'courtPadel', 11, 21);
   turf.userData.clay = { amt: 0.72 };
-  const slab = new THREE.Mesh(slabGeometry(11, depth, 21), [SLAB(), SLAB(), turf, SLAB(), SLAB(), SLAB()]);
+  const slab = new THREE.Mesh(slabGeometry(11, depth, 21), [SLAB(), turf]);
   slab.position.y = -depth / 2; slab.receiveShadow = true; g.add(slab);
   g.add(net(W));
   const glass = (w, h, px, pz, ry) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), GLASS); m.position.set(px, h / 2, pz); m.rotation.y = ry; m.userData.glass = true; g.add(m); };

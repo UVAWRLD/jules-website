@@ -51,7 +51,7 @@ const FRESH = `if (uCut.z != 0.0) {
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.94, 0.93, 0.9), (1.0 - smoothstep(0.0, 5.0, -sxf)) * step(sxf, 0.0) * reachf * 0.9);
 }`;
 
-export function patchSolid(material) {
+export function patchSolid(material, survey = true) {
   if (material.userData.revealed) return;
   material.userData.revealed = true;
   const prev = material.onBeforeCompile;
@@ -61,17 +61,17 @@ export function patchSolid(material) {
   const v = (x) => x.toFixed(3);
   const clay = (amt > 0 ? `diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${color.map(v).join(',')}), uClay * smoothstep(uReal - 30.0, uReal, distance(vRevealW.xz, uCenter)) * ${v(amt)});` : '')
     + (material.userData.fresh ? FRESH : '');
-  material.onBeforeCompile = (sh, r) => { prev?.call(material, sh, r); inject(sh, SOLID_FRAG, SOLID_END, clay); };
-  material.customProgramCacheKey = () => 'reveal2|' + prevKey + '|' + (prev ? prev.toString().length : 0) + '|' + clay;
+  material.onBeforeCompile = (sh, r) => { prev?.call(material, sh, r); inject(sh, survey ? SOLID_FRAG : '', SOLID_END, clay); };
+  material.customProgramCacheKey = () => 'reveal2|' + survey + '|' + prevKey + '|' + (prev ? prev.toString().length : 0) + '|' + clay;
   material.needsUpdate = true;
 }
 
-export function patchScene(root) {
+export function patchScene(root, survey = true) {
   root.traverse((o) => {
     if (!o.material || o.userData.wire) return;
     (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => {
       if (m.isShaderMaterial) return;
-      patchSolid(m);
+      patchSolid(m, survey);
     });
   });
 }

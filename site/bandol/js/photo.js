@@ -22,6 +22,7 @@ export function createPhotoMode({ renderer, scene, camera, sun, env, isClay, ras
   // Identical copies (every cloned prop carries its own) collapse into one: the tracer keeps
   // materials in a small table and mixes them up past 255.
   const matCache = new Map(), sigCache = new Map(), canalTex = new Map();
+  const expanded = new Set();
   const CLAY = [0.93, 0.92, 0.89];
   const texSig = (t) => (t ? `${t.source.uuid}:${t.repeat.x.toFixed(4)},${t.repeat.y.toFixed(4)},${t.offset.x.toFixed(4)},${t.offset.y.toFixed(4)},${t.rotation.toFixed(3)}` : '-');
   const sigOf = (n) => [n.type, n.color.getHexString(), n.emissive.getHexString(), n.roughness.toFixed(3), n.metalness.toFixed(3), n.emissiveIntensity,
@@ -54,9 +55,9 @@ export function createPhotoMode({ renderer, scene, camera, sun, env, isClay, ras
       }
       if (vc) n.vertexColors = true;
     }
-    if (clay && !glass) { n.map = null; n.color.setRGB(...(m.userData?.clay?.color || CLAY)); n.roughness = 0.85; n.metalness = 0; }
+    if (clay && !glass) { n.vertexColors = false; n.map = null; n.color.setRGB(...(m.userData?.clay?.color || CLAY)); n.roughness = 0.85; n.metalness = 0; }
     const sig = sigOf(n);
-    if (sigCache.has(sig)) n = sigCache.get(sig); else sigCache.set(sig, n);
+    if (sigCache.has(sig)) { n.dispose(); n = sigCache.get(sig); } else sigCache.set(sig, n);
     matCache.set(key, n);
     return n;
   }
@@ -68,13 +69,15 @@ export function createPhotoMode({ renderer, scene, camera, sun, env, isClay, ras
     const P = src.attributes.position, N = src.attributes.normal, UV = src.attributes.uv;
     const n = P.count, count = im.count, canal = !!im.material.userData?.canalTile;
     const pos = new Float32Array(n * count * 3), nor = new Float32Array(n * count * 3), uv = new Float32Array(n * count * 2);
-    const col = im.instanceColor ? new Float32Array(n * count * 3) : null;
+    const color = src.attributes.color;
+    const col = im.instanceColor || color ? new Float32Array(n * count * 3) : null;
     for (let i = 0; i < count; i++) {
       im.getMatrixAt(i, M);
       W.multiplyMatrices(im.matrixWorld, M);
       NM.getNormalMatrix(W);
       const len = v.setFromMatrixColumn(M, 1).length(), tc = Math.floor(CANAL(i) * 14), jit = (CANAL(i + 0.37) - 0.5) * 0.03;
-      if (col) im.getColorAt(i, c);
+      if (im.instanceColor) im.getColorAt(i, c);
+      else c.setRGB(1, 1, 1);
       for (let k = 0; k < n; k++) {
         const o = (i * n + k);
         v.fromBufferAttribute(P, k).applyMatrix4(W); pos.set([v.x, v.y, v.z], o * 3);
@@ -82,7 +85,11 @@ export function createPhotoMode({ renderer, scene, camera, sun, env, isClay, ras
         const u0 = UV ? UV.getX(k) : 0, v0 = UV ? UV.getY(k) : 0;
         if (canal) uv.set([(tc + 0.18 + 0.64 * u0) / 14, (v0 * len) / 2.4 + jit], o * 2);
         else uv.set([u0, v0], o * 2);
-        if (col) col.set([c.r, c.g, c.b], o * 3);
+        if (col) {
+          col[o * 3] = c.r * (color?.getX(k) ?? 1);
+          col[o * 3 + 1] = c.g * (color?.getY(k) ?? 1);
+          col[o * 3 + 2] = c.b * (color?.getZ(k) ?? 1);
+        }
       }
     }
     const g = new THREE.BufferGeometry();
@@ -91,6 +98,8 @@ export function createPhotoMode({ renderer, scene, camera, sun, env, isClay, ras
     g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     if (col) g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     if (!N) g.computeVertexNormals();
+    expanded.add(g);
+    if (src !== im.geometry) src.dispose();
     return new THREE.Mesh(g, convert(im.material, { canal, vc: !!col }));
   }
 
@@ -98,7 +107,7 @@ export function createPhotoMode({ renderer, scene, camera, sun, env, isClay, ras
     const s = new THREE.Scene();
     scene.updateMatrixWorld(true);
     scene.traverseVisible((o) => {
-      if (!o.isMesh || o.userData.noPhoto) return;
+      if (!o.isMesh) return;
       if (o.isInstancedMesh) { if (o.count) s.add(expand(o)); return; }
       const mats = Array.isArray(o.material) ? o.material.map((m) => convert(m)) : convert(o.material);
       const m = new THREE.Mesh(o.geometry, mats);
@@ -127,8 +136,19 @@ export function createPhotoMode({ renderer, scene, camera, sun, env, isClay, ras
   }
 
   // --- mode ---------------------------------------------------------------------------
+  let generation = 0;
+  function release() {
+    pt?.dispose?.();
+    pt = photoCam = photoScene = null;
+    expanded.forEach(g => g.dispose());
+    sigCache.forEach(m => m.dispose());
+    canalTex.forEach(t => t.dispose());
+    expanded.clear(); matCache.clear(); sigCache.clear(); canalTex.clear();
+  }
+
   async function enter() {
     if (active || building) return;
+    const ticket = ++generation;
     building = true; active = true;
     document.body.classList.add('photo');
     bar.hidden = false; save.disabled = true;
@@ -136,9 +156,11 @@ export function createPhotoMode({ renderer, scene, camera, sun, env, isClay, ras
     onEnter?.();
     photoCam = camera.clone();
     await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 30))); // let the bar paint first
+    if (ticket !== generation) return;
     try {
       if (!pt) {
         const { WebGLPathTracer } = await import('three-gpu-pathtracer');
+        if (ticket !== generation) return;
         pt = new WebGLPathTracer(renderer);
         pt.tiles.set(2, 2);
         pt.minSamples = 2;
@@ -157,6 +179,8 @@ export function createPhotoMode({ renderer, scene, camera, sun, env, isClay, ras
       pt.pausePathTracing = false;
       lastShown = -1;
     } catch (e) {
+      if (ticket !== generation) return;
+      release();
       console.warn('photo', e);
       status.textContent = 'Rendu indisponible sur cet appareil';
       building = false;
@@ -167,11 +191,11 @@ export function createPhotoMode({ renderer, scene, camera, sun, env, isClay, ras
 
   function exit() {
     if (!active) return;
-    active = false;
+    generation++;
+    active = building = wantSave = false;
     document.body.classList.remove('photo');
     bar.hidden = true;
-    if (pt) pt.pausePathTracing = true;
-    photoScene = null; matCache.clear(); sigCache.clear(); canalTex.clear();
+    release();
     onExit?.();
   }
 
@@ -181,6 +205,7 @@ export function createPhotoMode({ renderer, scene, camera, sun, env, isClay, ras
   function render() {
     if (!active) return false;
     if (building || !photoScene) return false;
+    if (pt.samples >= SAMPLES && !wantSave && lastShown >= SAMPLES) return true;
     if (pt.samples >= SAMPLES) pt.pausePathTracing = true;
     pt.renderSample();
     const n = Math.floor(pt.samples);
@@ -206,6 +231,7 @@ export function createPhotoMode({ renderer, scene, camera, sun, env, isClay, ras
     if (!active || !photoCam || !pt) return;
     photoCam.aspect = camera.aspect;
     photoCam.updateProjectionMatrix();
+    pt.pausePathTracing = false;
     pt.updateCamera();
   }
 

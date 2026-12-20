@@ -8,7 +8,6 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 // meshes merge among themselves, never with the rest.
 const plainBeforeRender = THREE.Object3D.prototype.onBeforeRender;
 const tmp = new THREE.Matrix4();
-export const PHOTO_LAYER = 5;
 
 function mergeable(o) {
   if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || o.morphTargetInfluences) return false;
@@ -20,12 +19,12 @@ function mergeable(o) {
   return o.matrixWorld.determinant() > 0; // mirrored meshes would turn inside out once baked
 }
 
-function signature(o) {
+function signature(o, key) {
   const g = o.geometry, a = Object.keys(g.attributes).sort().map((n) => {
     const at = g.attributes[n];
     return `${n}:${at.itemSize}:${at.normalized ? 1 : 0}:${at.array.constructor.name}`;
   });
-  return [o.material.uuid, g.index ? 'i' : 'n', a.join(','), o.castShadow ? 1 : 0, o.receiveShadow ? 1 : 0,
+  return [key, g.index ? 'i' : 'n', a.join(','), o.castShadow ? 1 : 0, o.receiveShadow ? 1 : 0,
     o.renderOrder, o.frustumCulled ? 1 : 0, o.layers.mask, JSON.stringify(o.userData)].join('|');
 }
 
@@ -35,10 +34,10 @@ const refs = new WeakMap();
 let refN = 0;
 const ref = (v) => { if (!refs.has(v)) refs.set(v, ++refN); return '#' + refs.get(v); };
 const SKIP = new Set(['uuid', 'id', 'name', 'version', '_listeners', 'userData']);
-function materialKey(m) {
+function materialKey(m, tint = false) {
   const parts = [m.type, JSON.stringify(m.userData)];
   for (const k of Object.keys(m).sort()) {
-    if (SKIP.has(k)) continue;
+    if (SKIP.has(k) || (tint && k === 'color')) continue;
     const v = m[k];
     if (v === null || typeof v !== 'object' && typeof v !== 'function') parts.push(k + '=' + v);
     else if (v.isColor) parts.push(k + '=' + v.getHexString());
@@ -69,6 +68,17 @@ export function mergeStatic(root, keep = []) {
   const stops = new Set(keep.filter(Boolean));
   dedupeMaterials(root);
   root.updateMatrixWorld(true);
+  const keys = new Map(), retired = new Set(), materials = new Map();
+  // Untextured opaque finishes differ only by their linear RGB colour.
+  // Preserve that colour at each vertex, keeping shader and clip state shared.
+  const keyFor = m => {
+    if (!keys.has(m)) {
+      const tint = m.isMeshStandardMaterial && !m.transparent && !m.map && !m.vertexColors &&
+        m.onBeforeCompile === THREE.Material.prototype.onBeforeCompile;
+      keys.set(m, tint ? materialKey(m, true) : m.uuid);
+    }
+    return keys.get(m);
+  };
   let before = 0, after = 0;
   for (const c of [root, ...stops]) {
     const inv = new THREE.Matrix4().copy(c.matrixWorld).invert();
@@ -79,7 +89,7 @@ export function mergeStatic(root, keep = []) {
         if (ch.isMesh) before++;
         if (mergeable(ch)) {
           // glass stays sorted court by court, as it was mesh by mesh
-          const k = signature(ch) + (ch.material.transparent ? '|' + (top || ch).id : '');
+          const k = signature(ch, ch.geometry.attributes.color ? ch.material.uuid : keyFor(ch.material)) + (ch.material.transparent ? '|' + (top || ch).id : '');
           if (!groups.has(k)) groups.set(k, []);
           groups.get(k).push(ch);
         } else walk(ch, top || ch);
@@ -88,29 +98,58 @@ export function mergeStatic(root, keep = []) {
     walk(c, null);
     for (const list of groups.values()) {
       if (list.length < 2) { after++; continue; }
-      const geos = list.map((o) => {
-        const g = o.geometry.clone();
-        for (const n of Object.keys(g.attributes)) if (g.attributes[n].isInterleavedBufferAttribute) g.attributes[n] = g.attributes[n].clone();
-        g.morphAttributes = {};
-        return g.applyMatrix4(tmp.multiplyMatrices(inv, o.matrixWorld));
-      });
-      const merged = mergeGeometries(geos, false);
-      geos.forEach((g) => g.dispose());
-      if (!merged) { after += list.length; continue; }
-      const o0 = list[0];
-      const m = new THREE.Mesh(merged, o0.material);
-      Object.assign(m, { castShadow: o0.castShadow, receiveShadow: o0.receiveShadow, renderOrder: o0.renderOrder, frustumCulled: o0.frustumCulled, name: 'merged' });
-      m.layers.mask = o0.layers.mask;
-      m.userData = { ...o0.userData, noPhoto: true };
+      const first = list[0], mat = first.material;
+      let m;
+      if (!mat.transparent && list.every(o => o.geometry === first.geometry && o.material === mat)) {
+        m = new THREE.InstancedMesh(first.geometry, mat, list.length);
+        list.forEach((o, i) => m.setMatrixAt(i, tmp.multiplyMatrices(inv, o.matrixWorld)));
+      } else {
+        const tint = list.some(o => o.material !== mat);
+        const geos = list.map(o => {
+          const g = o.geometry.clone();
+          for (const n of Object.keys(g.attributes)) if (g.attributes[n].isInterleavedBufferAttribute) g.attributes[n] = g.attributes[n].clone();
+          g.morphAttributes = {};
+          if (tint) {
+            const data = new Float32Array(3 * g.attributes.position.count);
+            for (let j = 0; j < data.length; j += 3) o.material.color.toArray(data, j);
+            g.setAttribute('color', new THREE.BufferAttribute(data, 3));
+          }
+          return g.applyMatrix4(tmp.multiplyMatrices(inv, o.matrixWorld));
+        });
+        const merged = mergeGeometries(geos, false);
+        geos.forEach(g => g.dispose());
+        if (!merged) { after += list.length; continue; }
+        if (tint && !materials.has(keyFor(mat))) {
+          const painted = mat.clone();
+          painted.clippingPlanes = mat.clippingPlanes;
+          painted.color.set(0xffffff);
+          painted.vertexColors = true;
+          materials.set(keyFor(mat), painted);
+        }
+        m = new THREE.Mesh(merged, tint ? materials.get(keyFor(mat)) : mat);
+      }
+      Object.assign(m, { castShadow: first.castShadow, receiveShadow: first.receiveShadow, renderOrder: first.renderOrder, frustumCulled: first.frustumCulled, name: 'merged' });
+      m.layers.mask = first.layers.mask;
+      m.userData = { ...first.userData };
       c.add(m);
-      // The originals stay where they were, for the Rendu photo only (it builds its own scene from
-      // them): on a layer the live camera and the shadow never look at, and frozen in place.
-      list.forEach((o) => {
-        o.layers.set(PHOTO_LAYER); o.userData.photoOnly = true;
-        o.matrixAutoUpdate = false; o.matrixWorldAutoUpdate = false;
-      });
+      // Photo mode can reuse the exact UVs and transforms of the baked mesh.
+      // Keeping thousands of hidden originals would still cost a scene traversal.
+      for (const o of list) {
+        retired.add(o.geometry);
+        o.removeFromParent();
+      }
       after++;
     }
   }
+  const prune = node => {
+    for (let i = node.children.length - 1; i >= 0; i--) {
+      const child = node.children[i];
+      prune(child);
+      if (child.isGroup && !child.children.length && !stops.has(child)) node.remove(child);
+    }
+    if (node.geometry) retired.delete(node.geometry);
+  };
+  prune(root);
+  retired.forEach(g => g.dispose());
   return { before, after };
 }

@@ -87,7 +87,15 @@ export function benchmark({ renderer, composer, camera, controls, local, setInte
   const idle = [];
   let lastTime;
   const eye = new THREE.Vector3();
-  const restore = () => { info.autoReset = true; controls.enabled = true; };
+  const restore = () => {
+    info.autoReset = true;
+    pending.forEach(({ q }) => gl.deleteQuery(q));
+    const close = document.createElement('a');
+    close.href = location.pathname;
+    close.style.cssText = 'display:block;margin-top:8px;color:#f8ddaa';
+    close.textContent = 'Retour à la visite';
+    hud.appendChild(close);
+  };
   controls.enabled = false;
   document.body.classList.add('explored');
   return {
@@ -119,7 +127,6 @@ export function benchmark({ renderer, composer, camera, controls, local, setInte
           summarize('Overall', all);
           if (quality.length) rows.push('RGB MAE % · ' + quality.join(' / '));
           show('Complete · ' + all.length + ' frames · ' + fmt(1000 / mean(all.map(s => s.ms))) + ' FPS');
-          pending.forEach(({ q }) => gl.deleteQuery(q));
           restore();
           return false;
         }
@@ -150,7 +157,10 @@ export function benchmark({ renderer, composer, camera, controls, local, setInte
         frameGPU = {};
         pending.push({ q: query, result: frameGPU });
       }
-      if (pixels && frame === -6) checkPixels(index);
+      if (pixels && frame === -6) {
+        try { checkPixels(index); }
+        catch { rows.push('Reference storage unavailable'); }
+      }
       frame++;
     },
   };
