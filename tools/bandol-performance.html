@@ -54,40 +54,55 @@ code{font-size:.95em;overflow-wrap:anywhere}
 <body>
 <main>
 <header><span>TC Bandol &nbsp; / &nbsp; Padel Horizon</span><span>3D visit &nbsp; · &nbsp; 20 December 2026</span><a href="http://127.0.0.1:8781/bandol/3d/">Open local visit ↗</a></header>
-<h1>More landscape detail,<br>less rendering work.</h1>
-<p class="lead">At 2240 × 1260, GPU time fell from 23.96 to 13.97 ms per frame. The browser delivered about 30 FPS in both runs, matching its empty animation loop. A 60 FPS device test is still needed.</p>
+<h1>Bandol in relief</h1>
+<p class="lead">The new site model averages 11.56 ms of GPU time at 2240 × 1260. The previous landscape build averaged 13.97 ms. Both delivered about 30 FPS in this browser, where an empty animation loop also took 33.30 ms.</p>
 <div class="cards">
-<div><b>GPU time</b><strong>−41.7%</strong><small>23.96 → 13.97 ms</small></div>
-<div><b>JS + submission</b><strong>−17.6%</strong><small>4.49 → 3.70 ms</small></div>
-<div><b>Draw calls</b><strong>−27.1%</strong><small>210 → 153 per frame</small></div>
-<div><b>Triangles</b><strong>−53.5%</strong><small>725,392 → 337,393</small></div>
+<div><b>GPU time</b><strong>−17.3%</strong><small>13.97 → 11.56 ms</small></div>
+<div><b>JS + submission</b><strong>−39.2%</strong><small>3.70 → 2.25 ms</small></div>
+<div><b>Draw calls</b><strong>−9.2%</strong><small>153 → 139 per frame</small></div>
+<div><b>Triangles</b><strong>−6.5%</strong><small>337,393 → 315,517</small></div>
 </div>
-<p class="note">Mean frame interval held at 33.28 ms. The 95th percentile rose from 34.20 to 35.20 ms. The GPU finished within the 16.67 ms budget on average across each view in the final run. CPU and GPU processing overlap, and either can vary with load.</p>
-
+<p class="note">These are individual runs on the same route. The mean frame interval was 33.28 → 33.29 ms and the 95th percentile was 35.20 → 34.30 ms. The GPU finished within 16.67 ms on average for each view. CPU and GPU work can overlap. A 60 Hz test on a mid-range phone is still needed.</p>
 <section>
 <div class="tag">01 &nbsp; / &nbsp; Same route, same pixel count</div>
 <div class="row"><h2>Four views of the club</h2>
 <select id="metric" aria-label="Chart metric"><option>GPU time · ms</option><option>JS + submission · ms</option><option>Draw calls</option><option>Triangles</option><option>Frame interval · ms</option><option>95th percentile · ms</option></select></div>
-<div class="legend"><span>Original · aa1249e</span><span>Final · 257eeeb</span></div>
+<div class="legend"><span>Previous landscape · bfd781f</span><span>Blender relief · 46eac2d</span></div>
 <div id="bars" aria-live="polite"></div>
-<p class="note">Each pair below runs from the original to the final build. The counts include all enabled composer passes. Geometry and texture counts are renderer resources observed by the end of the route, not sizes in bytes.</p>
+<p class="note">Each pair below runs from the previous landscape to the current build. The counts include all enabled composer passes. Geometry and texture counts are renderer resources observed by the end of the route, not sizes in bytes.</p>
 <div class="scroll">
 <table id="views">
 <thead><tr><th>View</th><th>GPU ms</th><th>JS ms</th><th>Calls</th><th>Triangles</th><th>Mean ms</th><th>p95 ms</th></tr></thead>
 <tbody>
-<tr><td>Entrance</td><td>23.97 → 14.17</td><td>4.52 → 3.75</td><td>220 → 162</td><td>755,448 → 383,192</td><td>33.27 → 33.26</td><td>34.10 → 35.10</td></tr>
-<tr><td>Terrace</td><td>24.79 → 13.60</td><td>4.23 → 3.39</td><td>189 → 139</td><td>709,122 → 335,223</td><td>33.28 → 33.32</td><td>34.20 → 35.10</td></tr>
-<tr><td>Ground floor</td><td>20.64 → 12.05</td><td>4.29 → 3.54</td><td>125 → 80</td><td>673,343 → 220,183</td><td>33.29 → 33.25</td><td>34.20 → 35.20</td></tr>
-<tr><td>Site</td><td>26.43 → 16.08</td><td>4.91 → 4.13</td><td>308 → 230</td><td>763,653 → 410,976</td><td>33.28 → 33.28</td><td>33.70 → 35.20</td></tr>
-<tr><td>Overall</td><td>23.96 → 13.97</td><td>4.49 → 3.70</td><td>210 → 153</td><td>725,392 → 337,393</td><td>33.28 → 33.28</td><td>34.20 → 35.20</td></tr>
+<tr><td>Entrance</td><td>14.17 → 12.42</td><td>3.75 → 2.11</td><td>162 → 151</td><td>383,192 → 365,413</td><td>33.26 → 33.29</td><td>35.10 → 34.10</td></tr>
+<tr><td>Terrace</td><td>13.60 → 12.70</td><td>3.39 → 2.08</td><td>139 → 128</td><td>335,223 → 312,034</td><td>33.32 → 33.28</td><td>35.10 → 34.20</td></tr>
+<tr><td>Ground floor</td><td>12.05 → 9.29</td><td>3.54 → 1.87</td><td>80 → 68</td><td>220,183 → 191,546</td><td>33.25 → 33.30</td><td>35.20 → 34.10</td></tr>
+<tr><td>Site</td><td>16.08 → 11.84</td><td>4.13 → 2.95</td><td>230 → 208</td><td>410,976 → 393,076</td><td>33.28 → 33.29</td><td>35.20 → 34.10</td></tr>
+<tr><td>Overall</td><td>13.97 → 11.56</td><td>3.70 → 2.25</td><td>153 → 139</td><td>337,393 → 315,517</td><td>33.28 → 33.29</td><td>35.20 → 34.30</td></tr>
 </tbody></table>
 </div>
-<p>At the end of the run, <code>renderer.info.memory</code> reported 263 → 222 geometries and 93 → 84 textures. In a separate portrait run at 586 × 1315 CSS pixels and DPR 1.75, the final scene averaged 8.77 ms GPU, 2.35 ms JS, 133 calls and 30.04 FPS. This used a desktop browser at phone proportions.</p>
+<p>At the end of the route, <code>renderer.info.memory</code> reported 222 → 267 geometries and 84 → 92 textures. The court reflection capture also brings off-camera objects into GPU memory. The three Blender exports total 384,876 bytes. The editable Blender project stays outside the site.</p>
 </section>
 
 <section>
-<div class="tag">02 &nbsp; / &nbsp; Optimization log</div>
-<h2>Where the gains came from</h2>
+<div class="tag">02 &nbsp; / &nbsp; Final tuning</div>
+<h2>Five passes on the revised design</h2>
+<p>The starting point below already includes the new terrain, glazing, foliage, camera work and sky visibility. Frame gains stayed below 5% for five consecutive passes. The browser’s refresh limit makes differences of a few hundredths of a millisecond inconclusive.</p>
+<div class="scroll">
+<table class="passes">
+<thead><tr><th>Cumulative change</th><th>Mean ms</th><th>p95 ms</th><th>JS ms</th><th>GPU ms</th><th>Calls</th><th>Triangles</th><th>Frame gain</th></tr></thead>
+<tbody>
+<tr><td>Revised design</td><td>33.32</td><td>35.00</td><td>2.43</td><td>11.33</td><td>155</td><td>315,465</td><td>—</td></tr>
+<tr><td>1 · Freeze static model transforms</td><td>33.28</td><td>33.80</td><td>2.21</td><td>11.73</td><td>155</td><td>315,465</td><td>+0.12%</td></tr>
+<tr><td>2 · Skip covered orthophoto samples</td><td>33.27</td><td>34.40</td><td>2.76</td><td>11.44</td><td>155</td><td>315,465</td><td>+0.03%</td></tr>
+<tr><td>3 · Omit inactive survey effects</td><td>33.27</td><td>34.40</td><td>2.83</td><td>11.18</td><td>155</td><td>315,465</td><td>0.00%</td></tr>
+<tr><td>4 · Batch mixed geometry</td><td>33.28</td><td>34.20</td><td>2.15</td><td>11.59</td><td>139</td><td>315,517</td><td>−0.03%</td></tr>
+<tr><td>5 · Share pine instance buffers</td><td>33.29</td><td>34.30</td><td>2.25</td><td>11.56</td><td>139</td><td>315,517</td><td>−0.03%</td></tr>
+</tbody></table>
+</div>
+<p class="note">Batching removed 16 draw calls per frame on average. Its measured GPU time rose 0.23 ms, within the observed variation. The larger headline GPU difference spans both the redesign and the tuning. An earlier trial disabled scene updates and changed the sun position. Its 4.56% peak sampled error led to its rejection.</p>
+<details><summary>Previous landscape build · historical measurements</summary>
+<h2>Earlier work through 257eeeb</h2>
 <p>The new planting, roof tiles and materials increased the initial workload. The largest measured GPU reduction during tuning followed the switch from repeated blur passes to a filtered highlight texture combined during tone mapping.</p>
 <div class="scroll">
 <table class="passes">
@@ -105,7 +120,7 @@ code{font-size:.95em;overflow-wrap:anywhere}
 <tr><td>8 · Resource lifetime and final checks</td><td>33.28</td><td>35.20</td><td>3.70</td><td>13.97</td><td>153</td><td>337,393</td><td>−0.03%</td></tr>
 </tbody></table>
 </div>
-<p class="note">Eight consecutive passes yielded less than 5% improvement in mean wall-clock frame time. Gain uses the previous row’s rounded mean. The empty animation callback took a median 33.30 ms, limiting the sensitivity of this stopping rule. GPU time varied from 11.46 to 16.26 ms over the final four runs. Small differences cannot be attributed to individual changes with confidence.</p>
+<p class="note">Eight consecutive passes yielded less than 5% improvement in mean wall-clock frame time. Gain uses the previous row’s rounded mean. The empty animation callback took a median 33.30 ms, limiting the sensitivity of this stopping rule. GPU time varied from 11.46 to 16.26 ms over the final four runs. Small differences cannot be attributed to individual changes with confidence.</p></details>
 </section>
 
 <section>
@@ -114,9 +129,9 @@ code{font-size:.95em;overflow-wrap:anywhere}
 <p>The visual reference is the remodeled scene before optimization. This isolates the rendering changes from deliberate differences in terrain, vegetation, glass, deck grain and canal tiles. All four sampled views fell below 1% mean absolute RGB difference.</p>
 <div class="scroll">
 <table><thead><tr><th>Reference to final</th><th>Entrance</th><th>Terrace</th><th>Ground floor</th><th>Site</th></tr></thead>
-<tbody><tr><td>RGB error</td><td>0.0079%</td><td>0.1914%</td><td>0.0150%</td><td>0.0146%</td></tr></tbody></table>
+<tbody><tr><td>RGB error</td><td>0.0014%</td><td>0.0001%</td><td>0.0000%</td><td>0.0139%</td></tr></tbody></table>
 </div>
-<p>One matching camera pose per view, 34,860 pixels per pose, sampled at nine-pixel intervals. The metric averages absolute channel differences divided by 255. It can miss local artifacts, motion issues or differences in perceived quality. Static room checks also covered the parking, reception, women’s changing room and upper meeting room.</p>
+<p>One matching camera pose per view, 34,860 pixels per pose, sampled at nine-pixel intervals. The metric averages absolute channel differences divided by 255. It can miss local artifacts, motion issues or differences in perceived quality. Browser checks included the entrance at 390 × 844 CSS pixels, parking, lounge, pergola, both renovation states and the <a href="http://127.0.0.1:8781/bandol/3d/?aerial">aerial view</a> in Réel and Maquette. The phone layout ran in a desktop browser.</p>
 <div class="grid">
 <p><strong>Plan and photos.</strong> Checked 28 stops and 21 photo pairs against the technical plan. The ramp, terraces, parking and service areas follow the plan. The rear net follows the written specification where the image differs. Bank heights and planting outside the measured footprint are visual estimates.</p>
 <p><strong>Transfer size.</strong> The two scooters and padel racket went from 1,761,200 to 532,561 bytes on disk, a 69.8% reduction excluding textures and decoder overhead. Three Draco assets decoded successfully. Six unused JPEG requests totaling 1,069,882 bytes were removed. These are local file counts, not a network speed test.</p>
@@ -127,6 +142,10 @@ code{font-size:.95em;overflow-wrap:anywhere}
 <section>
 <div class="tag">04 &nbsp; / &nbsp; Reproduce</div>
 <h2>How to run the test</h2>
+<details><summary>Blender study and exports</summary>
+<p>Open <code>tools/bandol-relief.blend</code> in Blender 5.1. If Blender opens the console, use Shift + F5 for the 3D viewport, then Home to frame the site. The Domaine mesh carries 12 surveying regions, the Drone and Site UV maps, a Geometry Nodes modifier and a procedural material. Its height offsets are estimates over the original elevation grid. The Blender building is a lighting proxy from the plan model. The visit’s final details, trees, railings, furniture and camera behavior are maintained in Three.js.</p>
+<p>Run <code>tools/bandol-bake.py</code> in that file to regenerate the millimetre offsets, Cycles substrate texture and compressed 32-ray sky visibility field. They load from <code>site/bandol/assets/relief/</code>. The raster renderer samples the field for indirect light and uses a single capture for the court-facing glass. Probe spacing is 25 cm. The field approximates skylight and does not trace secondary bounces.</p>
+</details>
 <p>Start the local site using <code>tools/preview-bandol.command</code>. Open the <a href="http://127.0.0.1:8781/bandol/3d/?bench=Local&amp;hd">fixed-size benchmark</a> in a foreground tab. If the preview chose another port, append <code>?bench=Local&amp;hd</code> to the URL it opened. Omit <code>&amp;hd</code> to measure the current viewport.</p>
 <details open><summary>Measurement method</summary>
 <p>Three.js r171 in the ChatGPT in-app browser on macOS. Each run checks 24 empty animation intervals, then renders four identical moving arcs with 15 warmup frames and 42 timed frames per view. The fixed route uses a 1280 × 720 logical frame at DPR 1.75. Adaptive resolution is disabled and water time is fixed. Asset loading, initial shader compilation and settled-view ambient occlusion are outside the moving samples.</p>
@@ -134,7 +153,7 @@ code{font-size:.95em;overflow-wrap:anywhere}
 <p>For the visual check, use <code>&amp;pixels=save</code> on the reference version and <code>&amp;pixels=compare</code> on the final version in the same tab and origin. Readback happens during warmup. Use <code>&amp;pixels=clear</code> to compare and remove the stored samples. The benchmark only loads when requested.</p>
 </details>
 </section>
-<footer><code>bandol/visite-3d-paysage-perf</code><code>git diff aa1249e..257eeeb -- site/bandol</code></footer>
+<footer><code>bandol/visite-3d-relief-blender</code><code>git diff bfd781f..46eac2d -- site/bandol tools/bandol-*</code></footer>
 </main>
 <script>
 const selector = document.getElementById('metric');
