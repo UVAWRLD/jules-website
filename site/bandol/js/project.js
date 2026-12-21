@@ -1,6 +1,7 @@
 // Metres in the same orientation as the drawing in plan/index.html.
 // x points north, z points east. Rotate the whole drawing once at the site origin.
 import * as THREE from 'three';
+import { cushion, profile, turned } from './profiles.js';
 import { finish } from './finishes.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { landscape, oliveSpray, cycad } from './landscape.js';
@@ -49,10 +50,10 @@ function box(g, m, x, y, z, w, h, d, round = 0) {
 function disc(g, m, x, y, z, r, h, base = r, n = 16) {
   return add(g, new THREE.CylinderGeometry(r, base, h, n), m, x, y + h / 2, z);
 }
-function line(g, m, a, b, r = .015) {
+function line(g, m, a, b, r = .015, open = false) {
   const u = new THREE.Vector3(...a), v = new THREE.Vector3(...b);
   const mid = u.clone().lerp(v, .5);
-  const tube = add(g, new THREE.CylinderGeometry(r, r, u.distanceTo(v), 8), m, ...mid.toArray());
+  const tube = add(g, new THREE.CylinderGeometry(r, r, u.distanceTo(v), 8, 1, open), m, ...mid.toArray());
   tube.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), v.sub(u).normalize());
   return tube;
 }
@@ -94,6 +95,14 @@ function grassPavers() {
 function palette() {
   const m = {
     foliage: shell(0xffffff, { vertexColors: true, side: THREE.DoubleSide, roughness: .92 }),
+    sole: profile([[0,.094,.259,.045],[.021,.109,.27,.051]], 2),
+    trainer: profile([[.021,.104,.262,.05],[.052,.099,.242,.048,-.003],
+      [.08,.082,.14,.04,-.049],[.102,.077,.101,.037,-.072],[.096,.055,.069,.026,-.079],
+      [.058,.046,.052,.022,-.078]], 2),
+    seat: cushion(.465, .47, .079, .105),
+    cafeTop: turned([[0,.71],[.362,.71],[.384,.715],[.392,.724],[.392,.74],[.386,.748],[.37,.751],[0,.751]], 40),
+    pedestal: turned([[0,0],[.218,0],[.235,.009],[.23,.024],[.079,.039],[.042,.065],
+      [.034,.112],[.034,.65],[.059,.683],[.127,.702],[.127,.712],[0,.712]], 20),
     spray: oliveSpray(), fronds: cycad(), bowl: planter(), back: wovenBack(), canal: tileMaterial(),
     stone: pbr('stone', { sat: .7, color: new THREE.Color(1.31, 1.28, 1.16) }), concrete: pbr('concrete', { sat: .71, color: new THREE.Color(1.23, 1.21, 1.18) }),
     oak: pbr('oak', { sat: .66 }), roof: pbr('roof'), slab: pbr('slab'), gravel: pbr('gravel'), asphalt: pbr('asphalt', { color: new THREE.Color(3.66, 3.75, 3.84), roughness: .96 }),
@@ -137,7 +146,9 @@ function palette() {
 
 function rail(g, m, a, b, y = 0) {
   const [r, len] = run(g, a, b, y);
-  box(r, m.trim, len / 2, 0, 0, len, .095, .075);
+  box(r, m.trim, len / 2, 0, 0, len, .085, .075, .006);
+  box(r, m.black, len / 2, .085, 0, len, .009, .023);
+  for (const sign of [-1, 1]) box(r, m.steel, len / 2, .081, sign * .024, len, .012, .023);
   const n = Math.ceil(len / 1.34), w = len / n;
   for (let i = 0; i < n; i++) {
     const x = w * (i + .5);
@@ -346,48 +357,69 @@ function chair(g, m, x, z, a = 0, outdoor = false) {
   const c = group(g, x, 0, z, a);
   const frame = outdoor ? m.trim : m.wood;
   for (const i of [-1, 1]) for (const j of [-1, 1])
-    line(c, frame, [i * .205, 0, j * .208], [i * .177, .44, j * .175], .017);
-  box(c, frame, 0, .404, 0, .442, .044, .445, .016);
-  box(c, outdoor ? m.cushion : m.linen, 0, .44, 0, .465, .075, .47, .035);
-  for (const i of [-1, 1]) line(c, frame, [i * .185, .4, -.18], [i * .201, .82, -.234], .016);
+    line(c, frame, [i * .205, 0, j * .208], [i * .177, .44, j * .175], .017, true);
+  // The bent rails sit just inside the upholstery, with the uprights
+  // landing on the actual hoop instead of projecting through the back.
+  add(c, profile([[.404,.402,.415,.081],[.412,.444,.45,.1],[.443,.442,.448,.1]], 3), frame);
+  add(c, m.seat, outdoor ? m.cushion : m.linen, 0, .44);
   if (outdoor) {
     add(c, m.back, m.linen);
     const arc = new THREE.CatmullRomCurve3(Array.from({length: 13}, (_, i) => rim((i - 6) * .34)));
-    add(c, new THREE.TubeGeometry(arc, 16, .0145, 6, false), frame);
-    for (const i of [-1, 1]) line(c, frame, rim(i * 2.04).toArray(), [i * .203, .423, .169], .013);
-  } else box(c, m.linen, 0, .545, -.228, .455, .292, .074, .035).rotation.x = -.122;
+    add(c, new THREE.TubeGeometry(arc, 18, .0145, 6, false), frame);
+    for (const i of [-1, 1]) {
+      line(c, frame, rim(i * 2.04).toArray(), [i * .203, .423, .169], .013, true);
+      line(c, frame, rim(i * .83).toArray(), [i * .18, .419, -.161], .014, true);
+    }
+  } else {
+    for (const i of [-1, 1]) line(c, frame, [i * .174, .4, -.161], [i * .18, .754, -.223], .016, true);
+    const back = cushion(.46, .294, .078, .085);
+    const p = back.attributes.position;
+    for (let i = 0; i < p.count; i++) p.setY(i, p.getY(i) + .85 * p.getX(i) ** 2);
+    back.computeVertexNormals();
+    add(c, back, m.linen, 0, .682, -.267).rotation.x = turn - .122;
+  }
 }
 function bistro(g, m, x, z, a = 0) {
   const c = group(g, x, 0, z, a);
-  disc(c, m.trim, 0, 0, 0, .235, .036);
-  disc(c, m.trim, 0, .035, 0, .035, .68);
-  disc(c, m.trim, 0, .711, 0, .392, .043, .392, 32);
+  add(c, m.pedestal, m.trim);
+  add(c, m.cafeTop, m.trim);
   for (const i of [-1, 1]) chair(c, m, 0, i * .63, i > 0 ? PI : 0, true);
 }
 function lounge(g, m, x, z, width, a = 0) {
   const c = group(g, x, 0, z, a);
-  for (const i of [-1, 1]) for (const j of [-1, 1]) box(c, m.trim, i * (width * .5 - .1), 0, j * .29, .04, .211, .04);
-  box(c, m.wood, 0, .17, 0, width, .081, .756, .022);
   const n = Math.ceil(width / .87), pitch = (width - .108) / n;
   for (let i = 0; i < n; i++) {
     const u = (i - (n - 1) * .5) * pitch;
-    box(c, m.cushion, u, .25, .042, pitch - .012, .17, .682, .068);
-    box(c, m.cushion, u, .395, -.296, pitch - .015, .432, .171, .066).rotation.x = -.14;
+    add(c, cushion(pitch - .011, .678, .18, .097), m.cushion, u, .245, .043);
+    add(c, cushion(pitch - .009, .446, .165, .094), m.cushion, u, .609, -.371)
+      .rotation.x = turn - .16;
   }
   for (const i of [-1, 1]) {
-    box(c, m.wood, i * (width / 2 - .025), .238, .269, .042, .361, .041);
-    box(c, m.wood, i * (width / 2 - .025), .582, 0, .053, .048, .697, .012);
+    const u = i * (width / 2 - .026);
+    box(c, m.trim, 0, .185, i * .32, width - .049, .061, .042, .01);
+    const loop = [[.306,0],[.306,.537],[.291,.579],[.251,.599],[-.291,.599],
+      [-.338,.57],[-.348,.532],[-.348,0]].map(([z,y]) => new THREE.Vector3(u,y,z));
+    const arm = new THREE.CatmullRomCurve3(loop, false, 'catmullrom', .15);
+    add(c, new THREE.TubeGeometry(arm, 21, .021, 8), m.trim);
+    box(c, m.wood, u, .595, -.018, .054, .036, .587, .014);
+    line(c, m.trim, [u,.2,-.344], [u,.2,.305], .021);
+    line(c, m.trim, [u,.31,-.345], [u,.705,-.39], .02);
   }
+  for (const y of [.421,.694]) box(c, m.trim, 0, y, -.379, width - .047, .032, .03, .009);
+  for (let i = 0; i < 6; i++) box(c, m.wood, 0, .224, -.27 + i * .107, width - .066, .024, .086);
 }
-
 
 // Fixtures face +z. The accessible shower, basin and WC leave the central turn clear.
 function basin(g, m, x, z, a = 0) {
   const b = group(g, x, 0, z, a);
-  box(b, m.porcelain, 0, .72, 0, .598, .118, .46, .045);
-  box(b, m.locker, 0, .835, .029, .46, .013, .27, .006);
-  line(b, m.steel, [0, .82, -.148], [0, .983, -.148], .022);
-  line(b, m.steel, [0, .964, -.148], [0, .964, -.026], .019);
+  add(b, profile([[.696,.36,.268,.11],[.723,.536,.416,.126],[.773,.593,.455,.105],
+    [.831,.598,.46,.091],[.843,.587,.45,.09],[.844,.525,.323,.117,.039],
+    [.831,.502,.30,.119,.04],[.752,.422,.24,.11,.04],[.727,.187,.114,.056,.028],
+    [.725,.076,.076,.038,.022]], 6), m.porcelain);
+  disc(b, m.steel, 0, .725, .022, .032, .004);
+  disc(b, m.steel, 0, .84, -.16, .025, .142);
+  box(b, m.steel, 0, .951, -.101, .041, .029, .148, .009);
+  box(b, m.steel, 0, .988, -.13, .031, .011, .098, .005);
   disc(b, m.steel, 0, .46, -.068, .03, .27);
   // The return behind the mirror stays with the fittings in the cutaway.
   box(b, m.paper, 0, 1.02, -.255, .636, .768, .035);
@@ -396,8 +428,13 @@ function basin(g, m, x, z, a = 0) {
 }
 function toilet(g, m, x, z) {
   const t = group(g, x, 0, z, PI);
-  box(t, m.porcelain, 0, .164, 0, .39, .256, .61, .09);
-  box(t, m.locker, 0, .416, .05, .282, .017, .378, .008);
+  add(t, profile([[.164,.224,.246,.105,-.109],[.174,.262,.326,.12,-.091],
+    [.241,.351,.539,.173,-.028],[.336,.389,.608,.19],[.405,.388,.606,.19],
+    [.417,.375,.595,.18],[.417,.289,.411,.144,.051],[.393,.271,.39,.135,.05],
+    [.27,.152,.211,.075,.014],[.265,.103,.156,.05]], 6), m.porcelain);
+  add(t, profile([[.419,.362,.466,.18,.049],[.428,.378,.48,.188,.05],
+    [.449,.367,.472,.183,.05],[.449,.259,.348,.129,.05],[.422,.253,.345,.126,.05]], 6, false), m.paper);
+  for (const side of [-1,1]) disc(t, m.steel, side * .106, .415, -.185, .024, .026);
   box(t, m.steel, 0, .87, -.303, .2, .13, .015);
   box(t, m.paper, 0, .912, -.29, .088, .045, .01);
 }
@@ -409,7 +446,9 @@ function shower(g, m, x, z, a = 0, accessible = false) {
   line(s, m.steel, [0, .72, .076], [0, 1.99, .076], .016);
   line(s, m.steel, [-.132, .925, .091], [.132, .925, .091], .032);
   line(s, m.steel, [0, 1.98, .076], [0, 1.98, .319], .016);
-  disc(s, m.steel, 0, 1.944, .319, .084, .036);
+  add(s, turned([[0,0],[.082,0],[.087,.008],[.084,.017],[.038,.031],[.015,.038],[0,.038]], 16), m.steel, 0, 1.944, .319);
+  disc(s, m.trim, 0, 1.942, .319, .076, .003);
+  for (const y of [.766, 1.937]) line(s, m.steel, [0, y, .035], [0, y, .076], .026);
   box(s, m.porcelain, .258, 1.16, .106, .205, .027, .15);
   if (accessible) {
     box(s, m.paper, .33, .437, .247, .396, .062, .432, .025);
@@ -422,7 +461,9 @@ function storage(g, m, x, z, n, w, a = 0) {
   for (let j = 0; j < n; j++) {
     const u = (j - (n - 1) / 2) * step;
     box(c, m.locker, u, .048, 0, step - .009, 1.41, .422, .006);
-    box(c, m.trim, u + step * .34, .658, .218, .036, .103, .027);
+    box(c, m.black, u + step * .34, .645, .213, .051, .132, .007);
+    line(c, m.steel, [u + step * .34, .666, .245], [u + step * .34, .751, .245], .009);
+    for (const h of [.666, .751]) line(c, m.steel, [u + step * .34, h, .216], [u + step * .34, h, .245], .009, true);
     for (let i = 0; i < 3; i++) box(c, m.trim, u, 1.298 + i * .032, .212, step * .38, .009, .007);
   }
   box(c, m.trim, 0, 0, 0, w - .03, .05, .36);
@@ -536,8 +577,17 @@ function salon(g, m, props) {
   for (let i = 0; i < 19; i++) {
     const x = 1.041 + i * .134, cloth = [m.paper, m.paper, m.navy, m.wood, m.linen, m.green][Math.floor(i / 3.2)];
     line(g, m.trim, [x, 1.704, 8.963], [x, 1.543, 8.963], .01);
-    box(g, cloth, x, .945 - .059 * (i % 3), 8.963, .066, .62 + .059 * (i % 3), .389, .028);
-    box(g, cloth, x, 1.31, 8.961, .084, .223, .54, .034);
+    // Hanging jerseys taper into the shoulders. A slightly flared hem and
+    // staggered sleeves leave daylight between garments on the rail.
+    const hem = .945 - .059 * (i % 3);
+    add(g, profile([[hem,.07,.407,.034],[hem+.05,.066,.398,.031],
+      [1.179,.046,.364,.021],[1.397,.061,.406,.029],[1.506,.058,.355,.028],
+      [1.554,.047,.164,.021]], 2), cloth, x, 0, 8.963);
+    for (const sign of [-1,1]) {
+      const sleeve = profile([[0,.084,.137,.04],[.15,.071,.124,.035],[.198,.046,.076,.022]], 2);
+      add(g, sleeve, cloth, x, 1.276, 8.963 + sign * .254).rotation.x = -sign * .46;
+    }
+    add(g, profile([[1.538,.05,.165,.023],[1.573,.052,.145,.024]], 2), m.trim, x, 0, 8.963);
   }
   for (const x of [1.772, 2.838]) box(g, m.trim, x, 1.013, 8.672, .029, 1.113, .032);
   box(g, m.wood, 2.31, 1.79, 8.704, 1.382, .443, .054);
@@ -548,7 +598,11 @@ function salon(g, m, props) {
   for (let j = 0; j < 3; j++)for (let i = 0; i <= j + 1; i++) box(g, [m.paper, m.locker, m.navy][j], 2.361 + j * .389, .75 + i * .046, 10.737, .32, .046, .409, .018);
   for (let j = 0; j < 4; j++) {
     box(g, m.wood, .679, .145 + j * .295, 10.876, .414, .035, 2.323);
-    for (let i = 0; i < 6; i++)for (const s of [-1, 1]) box(g, (j + i) % 4 ? m.paper : m.navy, .675, .181 + j * .295, 9.937 + i * .372 + s * .062, .268, .094, .11, .043);
+    for (let i = 0; i < 6; i++) for (const s of [-1, 1]) {
+      const shoe = group(g, .675, .181 + j * .295, 9.937 + i * .372 + s * .062, turn);
+      add(shoe, m.sole, m.paper);
+      add(shoe, m.trainer, (j + i) % 4 ? m.linen : m.navy);
+    }
   }
   for (let j = 0; j < 4; j++) {
     const src = props[j % 2 ? 'tennis' : 'padel'];
@@ -574,7 +628,14 @@ function salon(g, m, props) {
     const x = 7.429 + i * .407;
     disc(g, m.black, x, 2.164, 8.83, .082, .056);
     disc(g, m.steel, x, 2.22, 8.83, .022, .162);
-    disc(g, m.steel, x, 2.382, 8.83, .112, .168 - .03 * (i % 3), .035);
+    const h = .168 - .03 * (i % 3);
+    add(g, turned([[.019,0],[.046,.013],[.087,h*.39],[.102,h*.88],[.113,h],
+      [.103,h+.004],[.093,h*.87],[.074,h*.4],[.029,.022],[0,.022]], 16), m.steel, x, 2.382, 8.83);
+    for (const side of [-1,1]) {
+      const arc = new THREE.CatmullRomCurve3([[.093,.81],[.143,.92],[.151,.59],[.064,.17]]
+        .map(([r,t]) => new THREE.Vector3(x + side*r, 2.382 + h*t, 8.83)));
+      add(g, new THREE.TubeGeometry(arc, 8, .008, 5), m.steel);
+    }
   }
   pot(g, m, 9.682, 12.334, .742);
 }
@@ -666,6 +727,8 @@ function foosball(g, m, x, z) {
   for (const i of [-1, 1]) for (const j of [-1, 1]) line(f, m.trim, [i * .603, 0, j * .302], [i * .529, .731, j * .24], .048);
   box(f, m.wood, 0, .649, 0, 1.436, .158, .754, .03);
   box(f, m.green, 0, .805, 0, 1.343, .017, .654);
+  box(f, m.paper, 0, .822, 0, .007, .001, .653);
+  add(f, new THREE.RingGeometry(.097,.104,32), m.paper, 0,.8235,0).rotation.x = -turn;
   for (const i of [-1, 1]) {
     box(f, m.trim, 0, .812, i * .356, 1.423, .124, .052);
     box(f, m.wood, i * .686, .812, 0, .056, .121, .682);
@@ -674,7 +737,13 @@ function foosball(g, m, x, z) {
     const u = (i - 3.5) * .153, side = [1, 1, -1, 1, -1, 1, -1, -1][i], n = [1, 2, 3, 5, 5, 3, 2, 1][i];
     line(f, m.steel, [u, .886, -.489], [u, .886, .489], .008);
     line(f, m.black, [u, .886, .404 * side], [u, .886, .535 * side], .019);
-    for (let j = 0; j < n; j++)box(f, side > 0 ? m.clay : m.navy, u, .825, (j - (n - 1) / 2) * .598 / n, .033, .105, .035);
+    for (let j = 0; j < n; j++) {
+      const z = (j - (n - 1) / 2) * .598 / n;
+      const shirt = side > 0 ? m.clay : m.navy;
+      disc(f, shirt, u, .856, z, .024, .048, .014, 8);
+      box(f, m.black, u, .825, z, .027, .033, .027);
+      add(f, new THREE.SphereGeometry(.016, 8, 5), m.wood, u, .916, z);
+    }
   }
 }
 function terrace(g, roof, m) {
@@ -725,7 +794,13 @@ function terrace(g, roof, m) {
   foosball(g, m, -.558, 10.747);
   box(g, m.deck, -3.978, -.26, 10.993, 4.807, .26, 7.006);
   const cover = group(roof);
-  for (const x of [-6.19, -1.596]) for (const z of [7.717, 14.249]) box(cover, m.trim, x, 0, z, .094, 2.635, .094);
+  for (const x of [-6.19, -1.596]) for (const z of [7.717, 14.249]) {
+    box(cover, m.trim, x, 0, z, .094, 2.635, .094, .006);
+    box(cover, m.trim, x, 0, z, .181, .018, .181, .008);
+    box(cover, m.trim, x, 2.535, z, .108, .086, .108, .005);
+    for (const i of [-1,1]) for (const j of [-1,1])
+      disc(cover, m.steel, x + i*.067, .018, z + j*.067, .01, .009, .01, 6);
+  }
   for (const z of [7.717, 14.249]) box(cover, m.trim, -3.895, 2.614, z, 4.791, .152, .112);
   for (const x of [-6.19, -1.596]) box(cover, m.trim, x, 2.614, 10.983, .112, .152, 6.747);
   for (let j = 0; j < 33; j++) {
@@ -804,6 +879,18 @@ function roofs(g, up, m) {
     });
     parent.add(channels(segments, m.canal, { r: .064 }));
   }
+  // Project the cut tile ends beyond the fascia. A short, tapered
+  // half-barrel gives the verge a visible lip and a hollow underside.
+  function eaves(parent, width, z, y) {
+    const count = Math.ceil(width / .234);
+    const lip = new THREE.CylinderGeometry(.071, .064, .178, 9, 1, true, turn, PI);
+    lip.rotateX(turn);
+    for (let i = 0; i < count; i++) {
+      const x = (i + .5) * width / count - width / 2;
+      add(parent, lip, m.clay, x, y, z - .024);
+    }
+    box(parent, m.wood, 0, y - .119, z + .006, width, .096, .061, .009);
+  }
   function pitch(parent, x0, x1, z0, z1, eave, rise) {
     const cx = (x0 + x1) / 2, span = (x1 - x0) / 2, depth = z1 - z0, mid = (z0 + z1) / 2;
     const slope = Math.atan2(rise, span), length = Math.hypot(span, rise);
@@ -814,10 +901,15 @@ function roofs(g, up, m) {
       box(plane, m.roof, 0, -.126, 0, depth, .126, length + .06);
       box(plane, m.wood, 0, -.158, 0, depth, .032, length);
       tiles(plane, depth, length, .006);
+      const edge = group(plane, 0, 0, sign * length / 2, sign > 0 ? 0 : PI);
+      eaves(edge, depth, 0, .006);
       for (let i = 0; i < Math.ceil(depth / .68); i++)
         box(half, m.wood, 0, -.24, z0 + .286 + i * .68 - mid, length, .105, .072);
     }
-    line(parent, m.clay, [cx, eave + rise, z0], [cx, eave + rise, z1], .106);
+    const count = Math.ceil(depth / .385), step = depth / count;
+    const cap = new THREE.CylinderGeometry(.134, .111, step + .035, 12, 1, true, turn, PI);
+    cap.rotateX(turn);
+    for (let i = 0; i < count; i++) add(parent, cap, m.clay, cx, eave + rise + .018, z0 + (i + .5) * step);
     for (const z of [z0 + .394, z1 - .394]) {
       const triangle = new THREE.Shape();
       triangle.moveTo(x0 + .182, eave - .199);
@@ -835,6 +927,7 @@ function roofs(g, up, m) {
   box(r, m.roof, 0, 0, 0, 6.831, .134, 6.55);
   box(r, m.wood, 0, -.032, 0, 6.831, .036, 6.55);
   tiles(r, 6.831, 6.55, .131);
+  eaves(r, 6.831, 3.275, .131);
   box(r, m.oak, 0, -.163, 3.209, 6.821, .17, .114);
   for (const x of [-.944, 1.632, 2.884]) {
     box(r, m.trim, x, -.112, 3.275, .16, .114, .071);
