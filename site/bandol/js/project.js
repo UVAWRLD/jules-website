@@ -354,6 +354,7 @@ function planter() {
 
 function pot(g, m, x, z, s = 1, y = 0, low = false) {
   const p = group(g, x, y, z); p.scale.setScalar(s);
+  p.userData.planting = true;
   add(p, m.bowl, m.paint);
   disc(p, m.black, 0, .426, 0, .253, .005);
   if (low) {
@@ -825,7 +826,7 @@ function terrace(g, roof, m) {
     line(ramp, m.trim, [x, .878, .02], [x, .878, length], .023);
     for (const z of [.02, length / 2, length]) line(ramp, m.trim, [x, 0, z], [x, .878, z], .02);
   }
-  for (const x of [.463, 5.11]) box(g, m.stone, x, 0, 14.329, .312, 2.729, .352);
+  for (const x of [.463, 5.11]) box(g, m.stone, x, 0, 14.329, .312, 2.729, .352).userData.building = true;
   box(g, m.trim, 8.9, .002, 13.454, 1.67, .008, .936);
   for (let j = 0; j < 18; j++) box(g, m.black, 8.9, .009, 13.032 + j * .05, 1.635, .004, .036);
   box(g, m.trim, 1.71, .002, 13.367, .983, .009, .748);
@@ -1083,6 +1084,13 @@ export function buildProject(props, groundAt, gate) {
   kitchen(interior, m);
   upstairs(upperInterior, m);
   upperDeck(upper, m);
+  // Maquette includes the upper balcony but excludes plants and site work.
+  function markBuilding(o) {
+    if (o.userData.planting) return;
+    if (o.isMesh) o.userData.building = true;
+    o.children.forEach(markBuilding);
+  }
+  markBuilding(plan);
   // Cover the photographic footprint of the old terrace and forecourt.
   slab(plan, m.asphalt, [[16.6, 12.86], [17.1, 20.7], [1, 21.56], [-8, 19.4], [-20.39, 16.91], [-20.39, 11.13], [-12.77, 12.8], [.3, 12.8]], -.245, .045);
   const gardenCrown = group(root);

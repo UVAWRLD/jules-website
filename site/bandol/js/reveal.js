@@ -50,7 +50,7 @@ function floorLight(sh) {
         // without flattening the difference between open doors and walls.
         vec3 daylight = 1.89 * irradiance + vec3(.135, .124, .114);
         vec3 bounce = material.diffuseColor * daylight;
-        float blend = coverage * mix(.76, .28, maquette);
+        float blend = coverage * .76 * (1.0 - maquette);
         reflectedLight.indirectDiffuse = mix(reflectedLight.indirectDiffuse, bounce, blend);
         reflectedLight.directDiffuse *= 1.0 - blend;
         reflectedLight.directSpecular *= mix(1., smoothstep(.02,.42,irradiance.g), blend);
@@ -69,7 +69,7 @@ function lightField(sh) {
       vec3 uvw = (p + vec3(10., 0., 13.)) / vec3(24., 9., 40.);
       vec3 edge = min(uvw, 1.0 - uvw) * vec3(24., 9., 40.);
       float fade = smoothstep(0., 1.3, min(edge.x, edge.z)) * smoothstep(0., 1., 9. - p.y);
-      float blocked = (1.0 - texture(uProbe, uvw).r) * fade * uOcclusion;
+      float blocked = (1.0 - texture(uProbe, uvw).r) * fade * uOcclusion * (1.0 - maquette);
       // Warm, diffuse bounce and a little less sky in sheltered reflections.
       reflectedLight.indirectDiffuse *= 1.0 - blocked * vec3(.66, .72, .78);
       reflectedLight.indirectSpecular *= 1.0 - .66 * blocked;
@@ -113,12 +113,11 @@ export function patchSolid(material, survey = true) {
   material.userData.revealed = true;
   const prev = material.onBeforeCompile;
   const prevKey = material.customProgramCacheKey?.() ?? '';
-  const { color = [.86, .835, .79], amt = 1 } = material.userData.clay || {};
-  const v = (x) => x.toFixed(3);
-  const clay = (amt > 0 ? `float maquette = uClay${survey ? ' * smoothstep(uReal - 30.0, uReal, distance(vRevealW.xz, uCenter))' : ''};
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${color.map(v).join(',')}), maquette * ${v(amt)});` : '')
+  const paper = !material.userData.building && material.userData.clay?.amt !== 0;
+  const clay = (paper ? `float maquette = uClay${survey ? ' * smoothstep(uReal - 30.0, uReal, distance(vRevealW.xz, uCenter))' : ''};
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.93, .92, .89), maquette);` : 'float maquette = 0.0;')
     + (material.userData.fresh ? FRESH : '');
-  // The opening glow only runs on the optional survey flight. Once built,
+  // The opening glow only runs on the opening flight. Once built,
   // only the Existant/Projet section line can affect the finished image.
   const end = survey ? SOLID_END : SECTION;
   const lit = !!(material.isMeshStandardMaterial && material.userData.probes && probes.sky.value);
@@ -126,7 +125,7 @@ export function patchSolid(material, survey = true) {
   material.onBeforeCompile = (sh, r) => {
     prev?.call(material, sh, r);
     inject(sh, survey ? SOLID_FRAG : '', end, clay);
-    if (material.isMeshStandardMaterial && amt > 0) {
+    if (material.isMeshStandardMaterial && paper) {
       sh.fragmentShader = sh.fragmentShader.replace('#include <lights_physical_fragment>', `
         metalnessFactor *= 1.0 - maquette;
         roughnessFactor = mix(roughnessFactor, .86, maquette);
@@ -141,6 +140,30 @@ export function patchSolid(material, survey = true) {
 }
 
 export function patchScene(root, survey = true) {
+  // Batches retain the building tag. Split shader state only for finishes
+  // shared with the site (e.g. the balcony and ramp share the same deck).
+  const site = new Set(), variants = new Map();
+  root.traverse(o => {
+    if (o.material && !o.userData.building) {
+      for (const m of [o.material].flat()) site.add(m);
+    }
+  });
+  function buildingVariant(m) {
+    if (!variants.has(m)) {
+      const variant = site.has(m) ? m.clone() : m;
+      variant.clippingPlanes = m.clippingPlanes;
+      variant.onBeforeCompile = m.onBeforeCompile;
+      variant.customProgramCacheKey = m.customProgramCacheKey;
+      variant.userData = { ...m.userData, building: true };
+      variants.set(m, variant);
+    }
+    return variants.get(m);
+  }
+  root.traverse(o => {
+    if (o.material && o.userData.building) {
+      o.material = Array.isArray(o.material) ? o.material.map(buildingVariant) : buildingVariant(o.material);
+    }
+  });
   root.traverse((o) => {
     if (!o.material || o.userData.wire) return;
     (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => {
@@ -148,6 +171,7 @@ export function patchScene(root, survey = true) {
       patchSolid(m, survey);
     });
   });
+  return variants;
 }
 
 export const wireMaterial = (() => {

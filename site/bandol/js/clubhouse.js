@@ -403,6 +403,9 @@ export function buildClubhouse(v) {
   upperInterior.visible = false;
 
   root.traverse((o) => { if (o.isMesh && o.userData.glass) { o.castShadow = false; o.receiveShadow = false; } });
+  for (const part of root.children) {
+    if (part !== outside) part.traverse(o => { if (o.isMesh) o.userData.building = true; });
+  }
   return { root, roofs, upper, upRoof, upperInterior, interior, materials: m };
 }
 

@@ -31,7 +31,7 @@ const params = new URLSearchParams(location.search);
 const measure = params.has('bench');
 const fixedBench = measure && params.has('hd');
 const mobile = !fixedBench && innerWidth <= 720;
-const survey = !measure && !reduced && new URLSearchParams(location.search).has('survey');
+const survey = !measure && !params.get('match') && !reduced;
 const $ = (s) => document.querySelector(s);
 
 // --- Renderer, scene, camera --------------------------------------------------
@@ -521,9 +521,14 @@ function tick() {
     sun.shadow.intensity = inOut((t - 3.2) / 4.0);
     if (t > 7.4) {
       intro = 0;
-      sweep = now + 900;
+      if (!manualLook) sweep = now + 900;
       reveal.uSolid.value = 1e5; reveal.uWire.value = 0;
-      wires.forEach((w) => { w.visible = false; });
+      for (const w of wires.splice(0)) {
+        scene.remove(w);
+        w.geometry.dispose();
+        w.material.dispose();
+      }
+      world.dotsGeo = null;
       sun.shadow.intensity = 1; shadowDirty = true;
       document.body.classList.remove('revealing');
     }
@@ -532,7 +537,15 @@ function tick() {
   gtao.enabled = !intro && !scan && !fly && still >= 2;
 
   // After the white model has formed, real materials spread out from the club house.
-  if (sweep && now > sweep) {
+  if (sweep && manualLook) {
+    // A click during the wave continues or reverses it from its current
+    // radius. Resetting the radius here would flash an all-white frame.
+    const radius = reveal.uReal.value + (clayTarget ? -1 : 1) * 480 * Math.min(dt, .05);
+    reveal.uReal.value = Math.max(-30, Math.min(440, radius));
+    applyLook(1 - (reveal.uReal.value + 30) / 470);
+    if (radius <= -30 && clayTarget) sweep = 0;
+    if (radius >= 440) endSweep();
+  } else if (sweep && now > sweep) {
     const p = Math.min(1, (now - sweep) / 5200), e = 0.5 - 0.5 * Math.cos(Math.PI * p);
     reveal.uReal.value = -30 + 470 * e;
     applyLook(1 - e);
@@ -541,7 +554,7 @@ function tick() {
 
   // Look: Réel <-> Maquette
   const cv = reveal.uClay.value;
-  if (Math.abs(clayTarget - cv) > 0.001) {
+  if (!sweep && Math.abs(clayTarget - cv) > 0.001) {
     const c = cv + (clayTarget - cv) * Math.min(1, dt * 3.2);
     reveal.uClay.value = Math.abs(clayTarget - c) < 0.002 ? clayTarget : c;
     applyLook(reveal.uClay.value);
@@ -786,7 +799,7 @@ const photo = createPhotoMode({
 $('#photo-btn').addEventListener('click', () => photo.enter());
 
 // --- Look: real materials or white architectural model -------------------------------
-let clayTarget = 0, sweep = 0;
+let clayTarget = 0, sweep = 0, manualLook = false;
 let lookUI = 'clay';
 function setLookUI(v, slide = true) {
   lookUI = v;
@@ -802,10 +815,6 @@ addEventListener('resize', () => setLookUI(lookUI, false));
 
 function endSweep() {
   sweep = 0; reveal.uReal.value = -100; reveal.uClay.value = clayTarget = 0; applyLook(0); setLookUI('real');
-  if (!clubs.after.glass.userData.capture.value) {
-    updateVisibility(null);
-    captureCourt();
-  }
 }
 const LOOK = {
   hemi: [new THREE.Color(0xd6e2f0), new THREE.Color(0xffffff)],
@@ -815,18 +824,18 @@ const LOOK = {
 function applyLook(t) {
   drawBackdrop(t);
   hemi.color.lerpColors(LOOK.hemi[0], LOOK.hemi[1], t);
-  hemi.intensity = .78 - .16 * t;
-  scene.environmentIntensity = .71 - .28 * t;
+  hemi.intensity = .78 + .32 * t;
+  scene.environmentIntensity = .71 - .01 * t;
   sun.intensity = 3.25 - .75 * t;
   sun.color.lerpColors(LOOK.sun[0], LOOK.sun[1], t);
   scene.fog.color.lerpColors(LOOK.fog[0], LOOK.fog[1], t);
-  renderer.toneMappingExposure = .9 - .08 * t;
+  renderer.toneMappingExposure = .9 + .22 * t;
   document.body.classList.add('clay');
   document.body.classList.toggle('look-real', t < 0.5);
 }
 function setLook(v) {
   wake();
-  if (sweep) { sweep = 0; reveal.uReal.value = -100; }
+  manualLook = true;
   clayTarget = v === 'clay' ? 1 : 0;
   setLookUI(v);
   if (reduced) { reveal.uClay.value = clayTarget; applyLook(clayTarget); }
@@ -883,28 +892,18 @@ for (const c of Object.values(clubs)) c.root.traverse((o) => {
   (Array.isArray(o.material) ? o.material : o.material ? [o.material] : []).forEach((m) => {
     m.userData.fresh = true;
     m.userData.probes = c === clubs.after && !m.transparent;
-    if (m.userData.glass || m.transparent && m.metalness > .5) m.userData.clay = { color: [.36, .45, .47] };
-    else if (!m.userData.clay && (m.alphaTest > 0 || m.metalness >= .4)) m.userData.clay = { color: [.435, .427, .395] };
   });
 });
 leadMat.userData.clay = { amt: 0 };
-patchScene(scene, survey);
+const buildingMaterials = patchScene(scene, survey);
 let intro = 0;
-// The normal visit opens directly in Projet. The long site survey is still
-// available with ?survey for presentations, without its cost on the default path.
-if (survey) {
-  reveal.uClay.value = clayTarget = 1;
-  applyLook(1);
-  setLookUI('clay', false);
-  camera.position.copy(local(60, 560, 420).sub(OVERVIEW.target).multiplyScalar(LENS * .9).add(OVERVIEW.target));
-} else {
-  reveal.uSolid.value = 1e5;
-  sun.shadow.intensity = 1;
-  applyLook(0);
-  setLookUI('real', false);
-  camera.position.copy(OVERVIEW.pos);
-  if (!reduced) camera.position.sub(OVERVIEW.target).multiplyScalar(1.14).add(OVERVIEW.target);
-}
+// Capture the same finished Réel scene before starting the paper reveal.
+reveal.uSolid.value = 1e5;
+sun.shadow.intensity = 1;
+applyLook(0);
+setLookUI('real', false);
+camera.position.copy(OVERVIEW.pos);
+if (!reduced) camera.position.sub(OVERVIEW.target).multiplyScalar(1.14).add(OVERVIEW.target);
 controls.target.copy(OVERVIEW.target);
 controls.update();
 
@@ -922,14 +921,15 @@ function captureCourt() {
   const target = renderer.getRenderTarget();
   const wasVisible = horizon.visible;
   horizon.visible = true;
-  glass.visible = false;
+  const glazing = buildingMaterials.get(glass) || glass;
+  glazing.visible = glass.visible = false;
   try {
     renderer.setRenderTarget(courtView);
     renderer.render(scene, eye);
     glass.userData.capture.value = courtView.texture;
   } finally {
     renderer.setRenderTarget(target);
-    glass.visible = true;
+    glazing.visible = glass.visible = true;
     horizon.visible = wasVisible;
   }
 }
@@ -942,7 +942,15 @@ async function warmUp() {
       .catch(e => console.warn('warm-up', e));
   }
   renderer.shadowMap.needsUpdate = true;
-  if (!survey) captureCourt();
+  captureCourt();
+  if (survey) {
+    reveal.uSolid.value = sun.shadow.intensity = 0;
+    reveal.uClay.value = clayTarget = 1;
+    applyLook(1);
+    setLookUI('clay', false);
+    camera.position.copy(local(60, 560, 420).sub(OVERVIEW.target).multiplyScalar(LENS * .9).add(OVERVIEW.target));
+    controls.update();
+  }
   drawFrame();
 }
 await step(warmUp());
@@ -950,8 +958,7 @@ const match = setupMatch();
 const bench = measure ? (await import('./benchmark.js')).benchmark({
   renderer, composer, camera, controls, local, setInterior, fixedBench,
 }) : null;
-// Show the finished building as soon as it is ready. Only the optional
-// survey needs an explicit start to synchronise the chime.
+// Respect reduced motion after Entrer.
 const begin = () => requestAnimationFrame(() => {
   document.body.classList.add('ready');
   $('#loader').inert = true;
@@ -965,7 +972,7 @@ const begin = () => requestAnimationFrame(() => {
   tick();
 });
 document.body.classList.add('loaded');
-if (match || !survey) begin();
+if (match || bench) begin();
 else {
   const enter = $('#enter');
   enter.hidden = false;

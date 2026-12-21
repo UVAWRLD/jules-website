@@ -233,10 +233,9 @@ export async function buildTerrain(scene, { ortho, terrain, buildings, avoid, su
       `)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         float route = max(path, ribbon * tarmac);
-        diffuseColor.rgb *= 1.0 + maquette * (.25 * stripe * zone - .193 * route + .075 * ribbon * (1.-tarmac));
         vec2 margin = min(suv, 1. - suv);
         float ambient = texture2D(uTreeShade, suv).r;
-        diffuseColor.rgb *= mix(1., ambient, smoothstep(.0, .055, min(margin.x, margin.y)));
+        diffuseColor.rgb *= mix(1., ambient, (1. - maquette) * smoothstep(.0, .055, min(margin.x, margin.y)));
         roughnessFactor -= .16 * route;`);
   };
   mat.customProgramCacheKey = () => 'terrain-focus-drone';
