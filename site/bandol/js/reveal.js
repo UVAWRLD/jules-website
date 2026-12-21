@@ -42,11 +42,7 @@ function floorLight(sh) {
         vec2 extent = upper ? vec2(16.) : vec2(20.,32.);
         vec2 edge = min(metres, extent - metres);
         vec2 at = metres / extent;
-        // Retain diffuse bounce but filter out the old furniture silhouettes
-        // on the salon, new porch and reception floors.
-        float changed = smoothstep(1.4, 1.9, loc.x) * smoothstep(-5., -3.5, loc.z);
-        vec3 irradiance = upper ? texture2D(uUpper, at, .65).rgb
-          : texture2D(uLower, at, mix(.65, 5., changed)).rgb;
+        vec3 irradiance = upper ? texture2D(uUpper, at, .65).rgb : texture2D(uLower, at, .18).rgb;
         float top = inverseTransformDirection(nonPerturbedNormal, viewMatrix).y;
         float coverage = step(.985, top) * step(abs(loc.y - (upper ? 3.36 : .26)), .027)
                        * smoothstep(.0, .18, min(edge.x, edge.y));

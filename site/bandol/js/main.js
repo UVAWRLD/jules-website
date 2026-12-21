@@ -153,7 +153,7 @@ async function loadRelief() {
     optional(new THREE.TextureLoader().loadAsync('assets/relief/soil.jpg')),
     optional(field('banks.bin', 2 * 121 * 121)),
     optional(field('sky.gz', 96 * 36 * 160)),
-    ...['parvis', 'etage'].map(id => optional(new THREE.TextureLoader().loadAsync(`assets/relief/${id}.jpg`))),
+    ...['parvis', 'etage'].map(id => optional(new THREE.TextureLoader().loadAsync(`assets/relief/${id}.jpg${id === 'parvis' ? '?v=studio1' : ''}`))),
   ]);
   if (lower && upper) {
     lower.colorSpace = upper.colorSpace = THREE.SRGBColorSpace;
@@ -918,6 +918,7 @@ function captureCourt() {
   const eye = new THREE.PerspectiveCamera(90, 2, .15, 450);
   eye.position.copy(local(7.1, 2.05, -.1));
   eye.lookAt(local(16, 2.05, -.1));
+  glass.userData.probeEye.value.copy(eye.position);
   const target = renderer.getRenderTarget();
   const wasVisible = horizon.visible;
   horizon.visible = true;

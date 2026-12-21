@@ -36,8 +36,13 @@ const joints = board => `
   vec2 gap = 1.0 - smoothstep(halfJoint - .55 * footprint, halfJoint + .55 * footprint, distanceToJoint);
   gap *= min(vec2(1.), 2. * halfJoint / footprint);
   float joint = max(gap.x, gap.y);
+  vec2 shoulder = halfJoint + max(halfJoint * 1.9, footprint);
+  vec2 easing = (1. - smoothstep(halfJoint, shoulder, distanceToJoint))
+    * min(vec2(1.), 3.0 * halfJoint / footprint);
+  float recess = max(easing.x, easing.y);
+  diffuseColor.rgb *= 1. - .16 * recess;
   float tint = fract(sin(dot(floor(coords), vec2(13.3, 47.4))) * 893.74);
-  diffuseColor.rgb *= (1.0 - .64 * joint) * (.922 + .156 * tint);
+  diffuseColor.rgb *= (1.0 - .64 * joint) * (.907 + .186 * tint);
 `;
 
 export function finish(kind, color, metalness = 0) {
@@ -50,15 +55,29 @@ export function finish(kind, color, metalness = 0) {
   m.onBeforeCompile = shader => {
     shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `
       float grain = texture2D(map, vMapUv).r - .5;
-      diffuseColor.rgb *= 1.0 + grain * ${variation.toFixed(3)};
+      // Remove illumination at the scale of the weave. The broad variation
+      // is sampled separately so roughness and pigment do not move in lockstep.
+      float cloud = texture2D(map, vMapUv.yx * .147 + vec2(.31,.57)).r - .5;
+      diffuseColor.rgb *= 1. + (grain + .63 * cloud) * ${variation.toFixed(3)};
       ${seams}
       ${kind === 'rug' ? `
-        vec2 border = vec2(1.56, 1.245) - abs(vMapUv * .315 - vec2(5.63, 11.335));
+        vec2 border = vec2(2.015, .9825) - abs(vMapUv * .315 - vec2(5.7, 11.697));
         float hem = min(border.x, border.y);
         diffuseColor.rgb *= .78 + .22 * smoothstep(.029, .038, abs(hem - .08));
       ` : ''}
     `).replace('#include <roughnessmap_fragment>', `
-      float roughnessFactor = clamp(roughness - .22 * grain ${seams ? '+ .22 * joint' : ''}, .18, .98);
+      float roughnessFactor = clamp(roughness - .28 * grain + .37 * cloud ${seams ? '+ .22 * joint' : ''}, .18, .98);
+    `).replace('#include <normal_fragment_maps>', `
+      // perturbNormalArb normalises its screen-space basis. Convert height
+      // in metres into a slope over each pixel, limiting grazing highlights.
+      float microHeight = bumpScale * grain ${seams ? '- .0024 * recess' : ''};
+      vec2 span = max(vec2(length(dFdx(vViewPosition)), length(dFdy(vViewPosition))), vec2(.00065));
+      vec2 slope = vec2(dFdx(microHeight), dFdy(microHeight)) / span;
+      normal = perturbNormalArb(-vViewPosition, normal, clamp(slope, -.33, .33), faceDirection);
+      ${family === 'linen' ? `
+        float nap = pow(1. - clamp(dot(normal, normalize(vViewPosition)), 0., 1.), 3.);
+        diffuseColor.rgb *= 1. + .28 * nap;
+      ` : ''}
     `);
   };
   m.customProgramCacheKey = () => 'finish|' + kind;

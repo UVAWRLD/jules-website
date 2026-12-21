@@ -96,10 +96,38 @@ function surfaceTexture({ W, L, outer, inner, line = '#f4f1ea', kind }) {
     x.moveTo(cx, cy - m(6.95)); x.lineTo(cx, cy + m(6.95));
     x.stroke();
   }
-  // subtle wear
-  for (let i = 0; i < 4000; i++) {
-    x.fillStyle = `rgba(${Math.random() > 0.5 ? 255 : 0},${Math.random() > 0.5 ? 255 : 0},${Math.random() > 0.5 ? 255 : 0},0.025)`;
-    x.fillRect(Math.random() * c.width, Math.random() * c.height, 3, 3);
+  // Wear follows traffic behind the baselines and near service positions.
+  // Bake into the existing colour texture once. No per-frame noise or decals.
+  const clay = kind === 'tennis' && !inner;
+  let seed = (c.width * 7919 + c.height * 173 + parseInt(outer.slice(1), 16)) >>> 0;
+  const rand = () => (seed = Math.imul(1664525, seed) + 1013904223 >>> 0) / 4294967296;
+  const haze = (u, v, w, h, tone, opacity) => {
+    x.save();
+    x.translate(cx + m(u), cy + m(v));
+    x.scale(m(w), m(h));
+    const wash = x.createRadialGradient(0,0,0,0,0,1);
+    wash.addColorStop(0, tone);
+    wash.addColorStop(1, 'transparent');
+    x.globalAlpha = opacity;
+    x.fillStyle = wash;
+    x.fillRect(-1,-1,2,2);
+    x.restore();
+  };
+  for (let i = 0; i < 76; i++)
+    haze((rand()-.5)*W, (rand()-.5)*L, 1+rand()*4, .62+rand()*3,
+      i%2 ? '#43362c' : '#f4dbbe', clay ? .088 : .055);
+  for (const end of [-1,1]) {
+    const baseline = end * (kind === 'tennis' ? 12.62 : 7.62);
+    haze(0, baseline, 5.3, 1.46, '#efd3b2', clay ? .21 : .104);
+    for (let i = 0; i < (clay ? 220 : 80); i++) {
+      const u = (rand()+rand()-1)*5, v = baseline + rand()*1.6-.8;
+      x.strokeStyle = i%3 ? 'rgba(251,222,198,.105)' : 'rgba(69,48,31,.092)';
+      x.lineWidth = m(.015 + rand()*.067);
+      x.beginPath();
+      x.moveTo(cx+m(u), cy+m(v));
+      x.lineTo(cx+m(u+rand()*.52-.26), cy+m(v+rand()*.26-.13));
+      x.stroke();
+    }
   }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
@@ -118,12 +146,30 @@ function cyl(r, h, mat, x, y, z) {
   return m;
 }
 
-function net(width, h = 0.95) {
+function net(width) {
+  const tennis = width > 11;
+  const h = tennis ? 1.07 : .92, centre = tennis ? .914 : .88;
+  const top = x => centre + (h - centre) * (2 * x / width) ** 2;
+  const drape = (geo, band) => {
+    const p = geo.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const y = top(p.getX(i));
+      p.setY(i, band ? y - .033 + p.getY(i) : (p.getY(i)/h + .5)*y);
+    }
+    geo.computeVertexNormals();
+    return geo;
+  };
   const g = new THREE.Group();
   const t = MESH_TEX.clone(); t.needsUpdate = true; t.repeat.set(width / 0.05, h / 0.05);
-  const n = new THREE.Mesh(new THREE.PlaneGeometry(width, h), new THREE.MeshStandardMaterial({ map: t, transparent: true, alphaTest: 0.3, side: THREE.DoubleSide, color: 0x111111 }));
-  n.position.y = h / 2; g.add(n);
-  g.add(box(width, 0.07, 0.03, new THREE.MeshStandardMaterial({ color: 0xf4f1ea }), 0, h - 0.035, 0));
+  const n = new THREE.Mesh(drape(new THREE.PlaneGeometry(width, h, 24), false),
+    new THREE.MeshStandardMaterial({ map: t, transparent: true, side: THREE.DoubleSide, color: 0x45413c, depthWrite: false }));
+  n.material.forceSinglePass = true;
+  g.add(n);
+  const tape = new THREE.MeshStandardMaterial({ color: 0xeeeadd, roughness: .81 });
+  const band = new THREE.Mesh(drape(new THREE.BoxGeometry(width, .066, .016, 24), true), tape);
+  band.receiveShadow = band.castShadow = true;
+  g.add(band);
+  if (tennis) g.add(box(.05, centre, .024, tape, 0, centre/2, 0));
   g.add(cyl(0.04, h + 0.1, FRAME, -width / 2 - 0.05, (h + 0.1) / 2, 0), cyl(0.04, h + 0.1, FRAME, width / 2 + 0.05, (h + 0.1) / 2, 0));
   return g;
 }
@@ -131,8 +177,9 @@ function net(width, h = 0.95) {
 function lightPole(h, x, z, faceAngle) {
   const g = new THREE.Group();
   g.add(cyl(0.09, h, POST_LIGHT, 0, h / 2, 0));
-  const head = box(0.9, 0.25, 0.5, LAMP, 0, h, 0.2);
+  const head = box(.89, .23, .45, FRAME, 0, h, .2);
   head.rotation.x = -0.35;
+  head.add(box(.812, .014, .377, LAMP, 0, -.119, 0));
   g.add(head);
   g.position.set(x, 0, z);
   g.rotation.y = faceAngle;

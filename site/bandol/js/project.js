@@ -41,10 +41,42 @@ function group(g, x = 0, y = 0, z = 0, angle = 0) {
   g.add(t);
   return t;
 }
+// Sample the packed limestone cavity field once during construction. On the
+// porch and fireplace the coursing also affects the silhouette and casts shadows.
+function masonryField(map) {
+  if (!map.image?.width) return null;
+  const canvas = document.createElement('canvas');
+  const n = canvas.width = canvas.height = 96;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(map.image, 0, 0, n, n);
+  const pixels = ctx.getImageData(0, 0, n, n).data;
+  const wrap = x => Math.floor((x - Math.floor(x)) * n);
+  return (u, v) => {
+    const value = pixels[(wrap(-v * map.repeat.y) * n + wrap(u * map.repeat.x)) * 4];
+    return .012 * THREE.MathUtils.clamp((value - 200) / 55, -1, 1);
+  };
+}
+
 // Boxes and cylinders take the bottom elevation, not the centre, for floor-mounted fittings.
-function box(g, m, x, y, z, w, h, d, round = 0) {
-  const geo = round ? new RoundedBoxGeometry(w, h, d, 1, round) : new THREE.BoxGeometry(w, h, d);
+function box(g, m, x, y, z, w, h, d, round = 0, sculpt = false) {
+  const relief = m.masonry && h > .28 && (sculpt || d > .04 && w < 2);
+  const geo = relief ? new THREE.BoxGeometry(w, h, d, Math.ceil(w/.055), Math.ceil(h/.049), Math.ceil(d/.055))
+    : round ? new RoundedBoxGeometry(w, h, d, 1, round) : new THREE.BoxGeometry(w, h, d);
   if (m.map) mapUV(geo, x, y + h / 2, z);
+  if (relief) {
+    const { position: p, uv, normal } = geo.attributes;
+    for (let i = 0; i < p.count; i++) {
+      const side = Math.abs(normal.getX(i)) > .5;
+      if (Math.abs(normal.getY(i)) > .5) continue;
+      const edge = Math.min(h/2 - Math.abs(p.getY(i)),
+        side ? d/2 - Math.abs(p.getZ(i)) : w/2 - Math.abs(p.getX(i)));
+      if (edge < .001) continue; // welded boundaries at the caps and corners
+      const height = m.masonry(uv.getX(i), uv.getY(i));
+      p.setX(i, p.getX(i) + height*normal.getX(i));
+      p.setZ(i, p.getZ(i) + height*normal.getZ(i));
+    }
+    geo.computeVertexNormals();
+  }
   return add(g, geo, m, x, y + h / 2, z);
 }
 function disc(g, m, x, y, z, r, h, base = r, n = 16) {
@@ -108,14 +140,15 @@ function palette() {
     oak: pbr('oak', { sat: .66 }), roof: pbr('roof'), slab: pbr('slab'), path: pbr('slab', { color: 0xe9c4ae }), gravel: pbr('gravel'), asphalt: pbr('asphalt', { color: new THREE.Color(3.66, 3.75, 3.84), roughness: .96 }),
     deck: finish('deck', 0xdbc4a5), tile: finish('tile', 0xdccdb9), grid: grassPavers(),
     vinyl: finish('vinyl', 0xd2bfa6), paper: finish('plaster', 0xf7f5ef), paint: finish('plaster', 0xeee1cd),
-    locker: shell(0xc3c5c4), trim: finish('metal', 0x848887, .39),
+    locker: finish('metal', 0xc3c5c4, .14), trim: finish('metal', 0x848887, .39),
     steel: finish('metal', 0xc1c5c4, .58), black: shell(0x2f3133),
-    glass: shell(0x799ea5, { transparent: true, opacity: .27, userData: { glass: true }, depthWrite: false, roughness: .08, metalness: .3, envMapIntensity: 1.7 }),
+    glass: shell(0x799ea5, { transparent: true, opacity: .17, userData: { glass: true }, depthWrite: false, roughness: .052, metalness: 0, envMapIntensity: 1.15 }),
     edge: shell(0x69918e, { roughness: .23 }), porcelain: shell(0xfbf9f5, { roughness: .23 }),
     cushion: finish('canvas', 0xe0ceb2), linen: finish('canvas', 0xbaad99), rug: finish('rug', 0xb3a18b),
     wood: finish('ash', 0xc6a174), leaf: shell(0x627353),
     navy: shell(0x374a57), clay: shell(0xb16547), green: shell(0x497967)
   };
+  m.stone.masonry = masonryField(m.stone.aoMap);
   // Cast plaster, card, frosted glass and foliage in the scale model.
   for (const key of ['asphalt', 'gravel', 'grid', 'path']) m[key].userData.clay = { color: [.492, .475, .433] };
   for (const key of ['roof', 'canal']) m[key].userData.clay = { color: [.75, .665, .565] };
@@ -126,19 +159,25 @@ function palette() {
   // the thin terrace panels. Other orientations keep the environment map.
   const capture = { value: null };
   m.glass.userData.capture = capture;
+  m.glass.userData.probeEye = { value: new THREE.Vector3() };
   m.glass.onBeforeCompile = sh => {
     sh.uniforms.uCourtView = capture;
-    sh.fragmentShader = 'uniform sampler2D uCourtView;\n' + sh.fragmentShader;
+    sh.uniforms.uProbeEye = m.glass.userData.probeEye;
+    sh.fragmentShader = 'uniform vec3 uProbeEye; uniform sampler2D uCourtView;\n' + sh.fragmentShader;
     sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `
       float grazing = pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 4.0);
       vec3 ray = inverseTransformDirection(reflect(-normalize(vViewPosition), normal), viewMatrix);
-      vec2 at = .5 + .5 * vec2(ray.z * .5, ray.y) / max(.02, ray.x);
+      // Project the ray onto the court fence, 14 m from the capture.
+      // This keeps the reflected horizon continuous across adjacent bays.
+      vec3 offset = vRevealW - uProbeEye;
+      vec3 hit = offset + ray * (14. - offset.x) / max(.02, ray.x);
+      vec2 at = .5 + .5 * vec2(hit.z * .5, hit.y) / 14.;
       float edge = 1.0 - smoothstep(.34, .495, max(abs(at.x - .5), abs(at.y - .5)));
       float facing = abs(inverseTransformDirection(normal, viewMatrix).x);
       float visible = smoothstep(.65, .93, facing) * smoothstep(.0, .24, ray.x) * edge * (1.0 - maquette);
       vec3 courts = texture2D(uCourtView, at).rgb;
       outgoingLight = mix(outgoingLight, courts * vec3(.71, .81, .88), .94 * visible);
-      diffuseColor.a = mix(diffuseColor.a + .21 * visible, .82, grazing);
+      diffuseColor.a = mix(diffuseColor.a + .115 * visible, .88, grazing);
       #include <opaque_fragment>`);
   };
   return m;
@@ -195,7 +234,7 @@ function walls(g, heads, m, level) {
       const solid = (part, y, h) => {
         if (h < .001) return;
         box(part, upper ? m.paper : m.paint, mid, y, 0, w, h, t);
-        if (skin) box(part, face, mid, y, outside * (t / 2 + .014), w, h, .03);
+        if (skin) box(part, face, mid, y, outside * (t / 2 + .014), w, h, .03, 0, v === 12.83 && u < 7);
       };
       if (upper && skin) {
         // Return the concrete around the edge of the upper floor slab.
@@ -216,7 +255,14 @@ function walls(g, heads, m, level) {
       const frame = (part, y, h) => {
         if (h <= 0) return;
         const count = glazed ? Math.ceil(w / 1.34) : k === 'door2' ? 2 : 1;
-        for (let j = 0; j <= count; j++) box(part, m.trim, l + .022 + j * (w - .044) / count, y, 0, .044, h, .09);
+        for (let j = 0; j <= count; j++) {
+          const jamb = l + .022 + j * (w - .044) / count;
+          box(part, m.trim, jamb, y, 0, .044, h, .09);
+          if (glazed && outer) {
+            box(part, m.black, jamb, y, 0, .057, h, .042);
+            box(part, m.steel, jamb, y, outside*.045, .031, h, .006);
+          }
+        }
         box(part, glazed ? m.glass : m.locker, mid, y, 0, w - .05, h, .033);
       };
       frame(seg, sill, 1.02 - sill); frame(cap, Math.max(1.02, sill), top - Math.max(1.02, sill));
@@ -394,9 +440,10 @@ function lounge(g, m, x, z, width, a = 0) {
   const n = Math.ceil(width / .87), pitch = (width - .108) / n;
   for (let i = 0; i < n; i++) {
     const u = (i - (n - 1) * .5) * pitch;
-    add(c, cushion(pitch - .011, .678, .18, .097), m.cushion, u, .245, .043);
-    add(c, cushion(pitch - .009, .446, .165, .094), m.cushion, u, .609, -.371)
-      .rotation.x = turn - .16;
+    const phase = x*2 + z + i*2.4;
+    add(c, cushion(pitch - .011, .678, .18, .097, phase), m.cushion, u, .245, .043);
+    add(c, cushion(pitch - .009, .446, .165, .094, phase + 1), m.cushion, u, .609, -.371)
+      .rotation.x = turn - .16 + .022*Math.sin(phase);
   }
   for (const i of [-1, 1]) {
     const u = i * (width / 2 - .026);
@@ -405,6 +452,10 @@ function lounge(g, m, x, z, width, a = 0) {
       [-.338,.57],[-.348,.532],[-.348,0]].map(([z,y]) => new THREE.Vector3(u,y,z));
     const arm = new THREE.CatmullRomCurve3(loop, false, 'catmullrom', .15);
     add(c, new THREE.TubeGeometry(arm, 21, .021, 8), m.trim);
+    for (const z of [-.29, .248]) {
+      disc(c, m.steel, u, .628, z, .006, .003, .006, 8);
+      disc(c, m.black, u, .001, z > 0 ? .306 : -.348, .025, .019, .026, 10);
+    }
     box(c, m.wood, u, .595, -.018, .054, .036, .587, .014);
     line(c, m.trim, [u,.2,-.344], [u,.2,.305], .021);
     line(c, m.trim, [u,.31,-.345], [u,.705,-.39], .02);

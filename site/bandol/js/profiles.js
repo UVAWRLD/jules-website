@@ -39,13 +39,27 @@ export function profile(rings, steps = 4, caps = true) {
 }
 
 // A full centre, rolled shoulder and pinched seam around the boxing.
-export function cushion(w, d, h, corner) {
+export function cushion(w, d, h, corner, phase = 0) {
   const ring = (height, inset, radius = corner) =>
     [height * h, w - inset * h, d - inset * h, radius];
-  return profile([
-    ring(0, .63), ring(.17, .13), ring(.41, .01), ring(.49, .062),
-    ring(.535, 0), ring(.78, .12), ring(.91, .43), ring(1, 1.27, corner * .66)
-  ], h < .1 ? 2 : 3);
+  const geo = profile([
+    ring(0, .63), ring(.17, .13), ring(.41, .01), ring(.47, .062),
+    ring(.495, -.012), ring(.521, -.015), ring(.547, .054),
+    ring(.78, .12), ring(.91, .43), ring(.985, 1.1, corner * .7),
+    ring(1, 1.46, corner * .62)
+  ], h < .1 ? 2 : 4);
+  // Ease the filling below the welt and sink the centre of the top panel.
+  // Use the same seed on every load so the baked contact stays registered.
+  const p = geo.attributes.position, uv = geo.attributes.uv;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), z = p.getZ(i), t = p.getY(i) / h;
+    const ease = Math.sin(phase + x*21 + z*15) * .016 + Math.sin(phase + x*47 - z*38) * .008;
+    const sink = Math.exp(-11 * ((x/w)**2 + (z/d)**2)) * (.09 + .023*Math.sin(phase));
+    p.setY(i, h * (t + ease*t - sink*t**3));
+    uv.setXY(i, x + .137*phase, z + .173*phase + .48*h*Math.sin(Math.PI*t));
+  }
+  geo.computeVertexNormals();
+  return geo;
 }
 
 // Lathe in a vertical plane. Multiple shoulders catch light on rolled metal.
