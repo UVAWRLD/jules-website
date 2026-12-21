@@ -602,7 +602,7 @@ function tick() {
     }
   }
 
-  world.water.material.userData.uTime.value = measure ? 0 : now / 1000;
+  world.water.material.userData.uTime.value = measure || reduced ? 0 : now / 1000;
 
   controls.update();
   if (match) match.apply();
@@ -676,9 +676,11 @@ function tick() {
   const tol = 1e-4 * camera.position.distanceTo(controls.target); // ~1/20 px of movement at that distance
   for (let i = 0; i < 16 && !moved; i++) moved = Math.abs(me[i] - lastM[i]) > (i >= 12 ? tol : 1e-4) || Math.abs(pe[i] - lastP[i]) > 1e-5;
   still = moved ? 0 : still + 1; lastSig = sig; lastM.set(me); lastP.set(pe);
-  // Pause on details and keep the water moving at half rate on the overview.
+  // Keep visible water moving at half rate, including exterior stops.
+  const seaAnimating = !reduced && !interior && reveal.uClay.value < 1 &&
+    world.water.geometry.drawRange.count > 0;
   const rest = still > 30 && !renderer.shadowMap.needsUpdate && !intro && !scan && !fly && !sweep
-    && (currentStop !== null || (still & 1) === 1);
+    && ((currentStop && !seaAnimating) || (still & 1) === 1);
   // Behind the open Avant / Après card the blurred frame is held as it is: nothing is drawn at all.
   const held = galRest > 3;
   if (!bench && !held && still <= 5) adaptResolution(dt, now);
@@ -694,7 +696,7 @@ function tick() {
   }
   bench?.finish();
   if (!measure && !match && !photo.active && !fly && !scan && !intro && !sweep &&
-      (held || (still > 30 && (currentStop || !world.water.geometry.drawRange.count)))) {
+      (held || (still > 30 && !seaAnimating))) {
     sleeping = true;
     return;
   }

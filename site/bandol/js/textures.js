@@ -192,22 +192,32 @@ export function stripeTexture(after) {
   return t;
 }
 
-// Tileable normal-ish noise for the water.
+// Periodic short-wave spectrum. Bake slopes once, then let the GPU filter
+// subpixel ripples through the mip chain as the camera pulls away.
 export function waterNormal() {
   const size = 256;
   const [c, x] = canvas(size);
   const img = x.createImageData(size, size);
   const h = new Float32Array(size * size);
-  for (let k = 0; k < 6; k++) {
-    const fx = 1 + Math.floor(rnd() * 6), fy = 1 + Math.floor(rnd() * 6), ph = rnd() * 6.28;
-    for (let j = 0; j < size; j++) for (let i = 0; i < size; i++)
-      h[j * size + i] += Math.sin((i / size) * 6.283 * fx + (j / size) * 6.283 * fy + ph) / (k + 1);
+  const row = new Float32Array(size);
+  for (let band = 0; band < 6; band++) {
+    const direction = (rnd() - .5) * 1.45, phase = rnd() * Math.PI * 2;
+    const frequency = 5 + 5 * band + 3 * rnd();
+    for (let k = 0; k < 5; k++) {
+      const angle = direction + (k - 2) * .31;
+      const fx = Math.round(frequency * Math.cos(angle));
+      const fy = Math.round(frequency * Math.sin(angle));
+      const amplitude = 6 / frequency;
+      for (let i = 0; i < size; i++) row[i] = amplitude * Math.sin(i * Math.PI * 2 / size + phase + k * 2.4);
+      for (let j = 0; j < size; j++) for (let i = 0; i < size; i++)
+        h[j * size + i] += row[(fx * i + fy * j) & (size - 1)];
+    }
   }
   for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) {
     const dx = h[j * size + ((i + 1) % size)] - h[j * size + ((i - 1 + size) % size)];
     const dy = h[((j + 1) % size) * size + i] - h[((j - 1 + size) % size) * size + i];
     const p = (j * size + i) * 4;
-    img.data[p] = 128 + dx * 40; img.data[p + 1] = 128 + dy * 40; img.data[p + 2] = 255; img.data[p + 3] = 255;
+    img.data[p] = 128 - dx * 31; img.data[p + 1] = 128 - dy * 31; img.data[p + 2] = 255; img.data[p + 3] = 255;
   }
   x.putImageData(img, 0, 0);
   const t = new THREE.CanvasTexture(c);

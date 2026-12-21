@@ -273,11 +273,8 @@ export async function buildTerrain(scene, { ortho, terrain, buildings, avoid, su
   bottom.position.set(minX + W / 2, BASE, minZ + D / 2);
   scene.add(bottom);
 
-  // --- Sea: a living surface. Waves calm down as the water gets shallow (depth read from the
-  // terrain grid), two ripple layers drift across each other, colour runs from turquoise
-  // shallows to deep blue, and a line of foam breaks along the shore.
-  // There is no bathymetry, so depth is modelled from the distance to the shore read off the photos,
-  // shelving at about 1 m per 4.5 m offshore. The water takes its colour from the photos themselves.
+  // Sea depth is estimated from the photographed shoreline, shelving
+  // about one metre per 4.5 m offshore. Keep the actual seabed patterns.
   const N = shore.N, cell = W / N, dist = shore.dist;
   const land = shore.sea.map((v) => 1 - v);
   const half = new Uint16Array(N * N);
@@ -289,13 +286,12 @@ export async function buildTerrain(scene, { ortho, terrain, buildings, avoid, su
   depthTex.magFilter = depthTex.minFilter = THREE.LinearFilter;
   depthTex.needsUpdate = true;
   const wn = waterNormal();
-  wn.repeat.set(26, 26);
   const uTime = { value: 0 };
   const water = new THREE.Mesh(
     new THREE.PlaneGeometry(W, D, 220, 220).rotateX(-Math.PI / 2),
     new THREE.MeshStandardMaterial({
-      color: 0xffffff, transparent: true, opacity: 1, roughness: 0.22, metalness: 0.0,
-      normalMap: wn, normalScale: new THREE.Vector2(0.16, 0.16), depthWrite: false, envMapIntensity: 0.22,
+      color: 0xffffff, transparent: true, opacity: 1, roughness: 0.17, metalness: 0.0,
+      normalMap: wn, normalScale: new THREE.Vector2(.125, .125), depthWrite: false, envMapIntensity: 0.22,
     })
   );
   const wm = water.material;
@@ -308,14 +304,14 @@ export async function buildTerrain(scene, { ortho, terrain, buildings, avoid, su
     Object.assign(sh.uniforms, { uTime, uBox, uDepth: { value: depthTex }, uSea: { value: SEA }, uOrtho: { value: ortho }, uDrone: { value: drone },
       uDX: { value: new THREE.Vector3(...DRONE_X) }, uDY: { value: new THREE.Vector3(...DRONE_Y) } });
     const decl = `uniform float uTime; uniform vec4 uBox; uniform sampler2D uDepth; uniform float uSea;
-      varying float vDepth; varying vec2 vSea;
+      varying vec2 vSea;
       float seaDepth(vec2 p) { vec2 uv = (p - uBox.xy) / uBox.zw; return max(0.0, uSea - texture2D(uDepth, uv).r); }
       // sum of directional swells; returns height, writes the slope
       float swell(vec2 p, float t, out vec2 grad) {
         vec2 d1 = normalize(vec2(0.55, 0.83)), d2 = normalize(vec2(-0.3, 0.95)), d3 = normalize(vec2(0.9, 0.42)), d4 = normalize(vec2(-0.8, 0.6));
         float k1 = 0.21, k2 = 0.33, k3 = 0.57, k4 = 0.93;
-        float a1 = 0.16, a2 = 0.1, a3 = 0.045, a4 = 0.02;
-        float f1 = dot(p, d1) * k1 + t * 0.95, f2 = dot(p, d2) * k2 + t * 1.25, f3 = dot(p, d3) * k3 + t * 1.7, f4 = dot(p, d4) * k4 + t * 2.3;
+        float a1 = .072, a2 = .048, a3 = .024, a4 = .014;
+        float f1 = dot(p, d1) * k1 + t * 1.44, f2 = dot(p, d2) * k2 + t * 1.80, f3 = dot(p, d3) * k3 + t * 2.36, f4 = dot(p, d4) * k4 + t * 3.02;
         grad = d1 * (a1 * k1 * cos(f1)) + d2 * (a2 * k2 * cos(f2)) + d3 * (a3 * k3 * cos(f3)) + d4 * (a4 * k4 * cos(f4));
         return a1 * sin(f1) + a2 * sin(f2) + a3 * sin(f3) + a4 * sin(f4);
       }
@@ -324,55 +320,75 @@ export async function buildTerrain(scene, { ortho, terrain, buildings, avoid, su
       .replace('#include <beginnormal_vertex>', `
         vec2 seaP = (modelMatrix * vec4(position, 1.0)).xz;
         float seaD = seaDepth(seaP);
-        float seaAmp = smoothstep(0.15, 6.0, seaD);
-        vec2 seaG; float seaH = swell(seaP, uTime, seaG) * seaAmp;
+        // The wide view resolves the cove, not individual swell fronts.
+        float farView = smoothstep(75., 275., distance(cameraPosition.xz, seaP) + abs(cameraPosition.y));
+        float seaAmp = smoothstep(.15, 6., seaD) * mix(1., .18, farView);
+        vec2 seaG;
+        vec2 bend = 1.55 * sin(seaP.yx * vec2(.073, .057) + uTime * .13);
+        float seaH = swell(seaP + bend, uTime, seaG) * seaAmp;
+        seaG += seaG.yx * 1.55 * vec2(.057, .073) * cos(seaP.xy * vec2(.057, .073) + uTime * .13);
         vec3 objectNormal = normalize(vec3(-seaG.x * seaAmp, 1.0, -seaG.y * seaAmp));
         #ifdef USE_TANGENT
           vec3 objectTangent = vec3( tangent.xyz );
         #endif`)
-      .replace('#include <begin_vertex>', `vec3 transformed = vec3(position); transformed.y += seaH; vDepth = seaD; vSea = seaP;`);
-    sh.fragmentShader = `uniform float uTime; uniform sampler2D uDepth; uniform vec4 uBox; uniform float uSea; uniform sampler2D uOrtho, uDrone; uniform vec3 uDX, uDY;\n    varying float vDepth; varying vec2 vSea;\n` + sh.fragmentShader
+      .replace('#include <begin_vertex>', `vec3 transformed = vec3(position); transformed.y += seaH; vSea = seaP;`);
+    sh.fragmentShader = `uniform float uTime; uniform sampler2D uDepth; uniform vec4 uBox; uniform float uSea; uniform sampler2D uOrtho, uDrone; uniform vec3 uDX, uDY;\n    varying vec2 vSea;\n` + sh.fragmentShader
       .replace('#include <map_fragment>', `#include <map_fragment>
         vec2 sUv = (vSea - uBox.xy) / uBox.zw;
         float gH = texture2D(uDepth, sUv).r;
         if (gH > 1.2) discard; // land on the photos
         float shoreFade = 1.0 - smoothstep(-0.2, 1.2, gH);
         float fDepth = max(0.0, uSea - gH);
-        // colour of the water as photographed (drone over the club, IGN around), softened so sun glints
-        // in the photo do not fight the moving ones
-        vec2 po = vec2(sUv.x, sUv.y) * vec2(textureSize(uOrtho, 0));
-        vec3 pc = texture(uOrtho, vec2(sUv.x, 1.0 - sUv.y), 2.5).rgb;
+        // Gravity ripples travel at different speeds across the cove.
+        // Rotate each sampled gradient back into the world XZ frame.
+        mat2 wind = mat2(.28, .96, -.96, .28);
+        mat2 crossWind = mat2(-.6, .8, -.8, -.6);
+        vec2 p = vSea * wind;
+        vec2 q = vSea * crossWind;
+        vec2 a = texture2D(normalMap, (p + vec2(1.37, .16) * uTime) / 18.).rg * 2. - 1.;
+        vec2 b = texture2D(normalMap, (q + .09*a + vec2(.83, -.12) * uTime) / 7.3).rg * 2. - 1.;
+        vec2 c = texture2D(normalMap, (p + .057*b + vec2(.48, .08) * uTime) / 2.85).rg * 2. - 1.;
+        vec2 slopes = (wind * (a + .66*c) + crossWind * (.54*b)) * normalScale
+                    * mix(.38, 1., smoothstep(.0, 3., fDepth));
+        // A refracted sample of the aerial survey anchors the rocky patches
+        // in place under the waves. Suppress highlights baked into the image.
+        vec2 bed = sUv + slopes * min(fDepth, 3.) * .56 / uBox.zw;
+        vec2 po = bed * vec2(textureSize(uOrtho, 0));
+        vec3 pc = texture(uOrtho, vec2(bed.x, 1. - bed.y), .6).rgb;
         vec2 pd = vec2(dot(uDX, vec3(po, 1.0)), dot(uDY, vec3(po, 1.0)));
         vec2 dsz = vec2(textureSize(uDrone, 0)), de = min(pd, dsz - pd);
         float dmx = smoothstep(0.0, 60.0, min(de.x, de.y));
-        if (dmx > 0.0) pc = mix(pc, texture(uDrone, vec2(pd.x / dsz.x, 1.0 - pd.y / dsz.y), 1.5).rgb, dmx);
-        pc = min(pc, vec3(0.1, 0.18, 0.22)); // no baked sun glints
-        // shallows to open sea as one long gradient (about 40 m): clear light turquoise over the rocks,
-        // through teal, into the photographed navy
-        float t = 1.0 - exp(-fDepth / 2.8);
-        vec3 shoreCol = mix(vec3(0.34, 0.70, 0.74), vec3(0.09, 0.38, 0.48), smoothstep(0.0, 0.65, t));
-        diffuseColor.rgb = mix(shoreCol, pc * 0.9, smoothstep(0.3, 1.0, t));
-        diffuseColor.a = mix(0.15, 0.96, smoothstep(0.0, 0.92, t));
-        // shore foam: a broken white band in the first metre of water, pulsing with the swell
-        float fn = texture2D(normalMap, vSea * 0.11 + vec2(uTime * 0.013, -uTime * 0.009)).r
-                 + texture2D(normalMap, vSea * 0.23 - vec2(uTime * 0.017, uTime * 0.011)).g;
-        float band = 1.0 - smoothstep(0.0, 0.5 + 0.25 * sin(uTime * 0.8 + vSea.x * 0.05), fDepth);
-        float foam = band * smoothstep(0.95, 1.2, fn + band * 0.3);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.75, 0.9, 0.9), foam * 0.25);
-        diffuseColor.a = max(diffuseColor.a, foam * 0.25) * shoreFade;`)
+        if (dmx > 0.0) pc = mix(pc, texture(uDrone, vec2(pd.x / dsz.x, 1.0 - pd.y / dsz.y), .45).rgb, dmx);
+        float rock = smoothstep(.012, .13, dot(pc, vec3(.23,.62,.15)));
+        vec3 bottom = mix(vec3(.038,.145,.109), vec3(.52,.53,.31), rock);
+        // Red light attenuates first. The longer the path through water,
+        // the less of the bottom and the more blue scattering is visible.
+        float pathLength = fDepth * (1. + .06 * (a.x + b.y));
+        vec3 through = exp(-vec3(.93,.47,.32) * pathLength);
+        vec3 body = mix(vec3(.012,.285,.345), vec3(.008,.076,.205), 1.-exp(-pathLength*.19));
+        // Retain the broad, darker seagrass beds visible off the point.
+        vec3 offshore = texture(uOrtho, vec2(sUv.x, 1. - sUv.y), 3.5).rgb;
+        body *= mix(.85, 1.19, smoothstep(.003, .065, offshore.g));
+        float focus = smoothstep(.15,.72, a.y - b.x + .36*c.y);
+        bottom *= .95 + .42 * focus;
+        diffuseColor.rgb = mix(body, bottom, through);
+        diffuseColor.a = shoreFade * mix(.33, .99, smoothstep(.0, 2.2, fDepth));`)
       .replace('#include <normal_fragment_maps>', `
-        {
-          vec2 uvA = vNormalMapUv + vec2(uTime * 0.0045, uTime * 0.0028);
-          vec2 uvB = vNormalMapUv * 1.73 + vec2(-uTime * 0.0061, uTime * 0.0039);
-          vec3 nA = texture2D(normalMap, uvA).xyz * 2.0 - 1.0, nB = texture2D(normalMap, uvB.yx).xyz * 2.0 - 1.0;
-          vec3 mapN = vec3(nA.xy + nB.xy, 1.0);
-          mapN.xy *= normalScale;
-          normal = normalize(tbn * mapN);
-          float fr = pow(1.0 - abs(dot(normalize(vViewPosition), normal)), 3.0);
-          diffuseColor.a = mix(diffuseColor.a, 0.92, fr * 0.25);
-        }`);
+        vec3 ripple = mat3(viewMatrix) * vec3(slopes.x, 0., slopes.y);
+        normal = normalize(normal + ripple * (1. - maquette));
+        // Broaden unresolved highlights instead of flickering at a distance.
+        roughnessFactor += .11 * smoothstep(.04, .38, length(fwidth(vSea)));`)
+      .replace('#include <opaque_fragment>', `
+        vec3 eye = normalize(vViewPosition);
+        vec3 reflected = inverseTransformDirection(reflect(-eye, normal), viewMatrix);
+        float grazing = pow(1. - clamp(dot(eye, normal), 0., 1.), 5.);
+        vec3 sky = mix(vec3(.72,.89,1.13), vec3(.105,.36,.86), 1. - exp(-4. * max(0., reflected.y)));
+        float fresnel = (.021 + .979 * grazing) * (1. - maquette);
+        outgoingLight = mix(outgoingLight, sky, fresnel);
+        diffuseColor.a = mix(diffuseColor.a, shoreFade, fresnel);
+        #include <opaque_fragment>`);
   };
-  wm.customProgramCacheKey = () => 'sea3';
+  wm.customProgramCacheKey = () => 'sea4';
   water.position.set(minX + W / 2, SEA, minZ + D / 2);
   water.receiveShadow = true;
   scene.add(water);
