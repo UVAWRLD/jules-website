@@ -1,6 +1,7 @@
 // Club-local metres, east / south. The court slabs, ramps and the delivery yard
 // stay on survey grade. The banks below interpolate back to the wider survey.
 import * as THREE from 'three';
+import { ACCESS, walkGrade } from './config.js';
 
 const sin = Math.sin, cos = Math.cos;
 function random(seed) {
@@ -145,7 +146,7 @@ function hedgeSprays(root, roof, masses, add) {
   add(roof, ivyMesh, brush);
 }
 
-export function landscape(root, groundAt, m, box, line, disc, add, roof) {
+export function landscape(root, groundAt, m, box, line, disc, add, roof, gate = { x: 21.3, y: .06, skew: -.042 }) {
   const rand = random(531), color = new THREE.Color();
   const { blade, geometry } = foliage();
   const ground = groundAt;
@@ -161,7 +162,9 @@ export function landscape(root, groundAt, m, box, line, disc, add, roof) {
   for (let i = 0; i < 36; i++) {
     const z = -11 + i * 1.18 + (rand() - .5) * .62;
     bush((z < -2 ? -8.2 : -5.34) - rand() * .44, z, .9 + rand() * .47, .9 + rand() * 1.08);
-    bush(17.34 + sin(i * .64) * .6, z, .82 + rand() * .5, .62 + rand() * .51);
+    const r = .82 + rand() * .5, h = .62 + rand() * .51;
+    if (Math.abs(z - ACCESS.z) > ACCESS.half + r + .2 && Math.abs(z - 27.2) > 2 + r)
+      bush(17.08 + sin(i * .64) * .26, z, r, h);
   }
   for (let i = 0; i < 22; i++) {
     const x = -16 + i * 1.17;
@@ -220,6 +223,7 @@ export function landscape(root, groundAt, m, box, line, disc, add, roof) {
   for (let i = 0; i < 265; i++) {
     const x = i % 2 ? 15.52 + rand() * 1.23 : -2.03 - rand() * 2.55;
     const z = i % 2 ? -8.4 + rand() * 36 : 7.7 + rand() * 22;
+    if (x > 15 && (Math.abs(z - ACCESS.z) < ACCESS.half + .55 || Math.abs(z - 27.2) < 2.35)) continue;
     const h = .15 + rand() * .37;
     for (let j = 0; j < 12; j++) {
       const a = j * 2.4;
@@ -258,8 +262,42 @@ export function landscape(root, groundAt, m, box, line, disc, add, roof) {
   box(root, m.stone, -4.55, -.09, 6.38, .27, .58, 16.8);
   box(root, m.concrete, -4.55, .49, 6.38, .33, .061, 16.82);
   box(root, m.gravel, -2.76, -.022, 3.65, 3.27, .057, 11.96);
-  box(root, m.stone, 15.38, -.09, 4.4, .28, .43, 25.4);
-  for (let j = 0; j < 25; j++) {
-    box(root, m.concrete, 15.38, .34, -7.806 + 1.017 * j, .34, .056, 1.009);
+  const north = ACCESS.z - ACCESS.half, south = ACCESS.z + ACCESS.half;
+  for (const [a,b] of [[-8.3, north], [south, 17.1]]) {
+    box(root, m.stone, 15.38, -.09, (a+b)/2, .28, .43, b-a);
+    const count = Math.ceil(b-a), span = (b-a)/count;
+    for (let j = 0; j < count; j++)
+      box(root, m.concrete, 15.38, .34, a + span*(j+.5), .34, .056, span-.008);
+  }
+
+  // The broad cross path in the club aerial runs around the south end
+  // of both tennis courts, with a second connection under the pines.
+  box(root, m.path, 11.5, -.17, 20.2, 3, .198, 10.4);
+  for (const [a,b] of [[10,20.5],[20.5,60]]) {
+    const y = walkGrade((a+b)/2), angle = Math.atan2(walkGrade(b)-walkGrade(a), b-a);
+    const length = (b-a)/Math.cos(angle);
+    const paving = box(root, m.path, (a+b)/2, y-.21, 27.2, length, .21, 3.6);
+    paving.rotation.z = angle;
+    for (const z of [25.34,29.06]) {
+      if (a === 10 && z < 27) continue;
+      box(root, m.concrete, (a+b)/2, y-.21, z, length, .255, .12).rotation.z = angle;
+    }
+  }
+  // Walk beside the fence and a splayed crossing from the forecourt.
+  // Warp the last edge onto the surveyed court slab, including its yaw.
+  for (const [a,b] of [[-9,north],[south,25.4]]) {
+    box(root, m.path, 19.66, -.26, (a+b)/2, 1.68, .288, b-a);
+    for (const x of [18.77,20.55])
+      box(root, m.concrete, x, -.26, (a+b)/2, .1, .296, b-a);
+  }
+  for (const [a,b,ya,yb] of [[14.08,18.82,.016,.028], [18.82,20.5,.028,.028], [20.5,gate.x,.028,gate.y]]) {
+    const mesh = box(root, m.path, (a+b)/2, -.36, ACCESS.z, b-a, .36, 2*ACCESS.half);
+    const geo = mesh.geometry, p = geo.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const last = p.getX(i) > 0;
+      if (last && b === gate.x) p.setX(i, p.getX(i) + gate.skew*p.getZ(i));
+      if (p.getY(i) > 0) p.setY(i, p.getY(i) + (last ? yb : ya));
+    }
+    geo.computeVertexNormals();
   }
 }

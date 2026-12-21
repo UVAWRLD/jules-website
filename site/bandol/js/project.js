@@ -105,7 +105,7 @@ function palette() {
       [.034,.112],[.034,.65],[.059,.683],[.127,.702],[.127,.712],[0,.712]], 20),
     spray: oliveSpray(), fronds: cycad(), bowl: planter(), back: wovenBack(), canal: tileMaterial(),
     stone: pbr('stone', { sat: .7, color: new THREE.Color(1.31, 1.28, 1.16) }), concrete: pbr('concrete', { sat: .71, color: new THREE.Color(1.23, 1.21, 1.18) }),
-    oak: pbr('oak', { sat: .66 }), roof: pbr('roof'), slab: pbr('slab'), gravel: pbr('gravel'), asphalt: pbr('asphalt', { color: new THREE.Color(3.66, 3.75, 3.84), roughness: .96 }),
+    oak: pbr('oak', { sat: .66 }), roof: pbr('roof'), slab: pbr('slab'), path: pbr('slab', { color: 0xe9c4ae }), gravel: pbr('gravel'), asphalt: pbr('asphalt', { color: new THREE.Color(3.66, 3.75, 3.84), roughness: .96 }),
     deck: finish('deck', 0xdbc4a5), tile: finish('tile', 0xdccdb9), grid: grassPavers(),
     vinyl: finish('vinyl', 0xd2bfa6), paper: finish('plaster', 0xf7f5ef), paint: finish('plaster', 0xeee1cd),
     locker: shell(0xc3c5c4), trim: finish('metal', 0x848887, .39),
@@ -117,7 +117,7 @@ function palette() {
     navy: shell(0x374a57), clay: shell(0xb16547), green: shell(0x497967)
   };
   // Cast plaster, card, frosted glass and foliage in the scale model.
-  for (const key of ['asphalt', 'gravel', 'grid']) m[key].userData.clay = { color: [.492, .475, .433] };
+  for (const key of ['asphalt', 'gravel', 'grid', 'path']) m[key].userData.clay = { color: [.492, .475, .433] };
   for (const key of ['roof', 'canal']) m[key].userData.clay = { color: [.75, .665, .565] };
   for (const key of ['leaf', 'foliage']) m[key].userData.clay = { color: [.47, .526, .411] };
   m.trim.userData.clay = { color: [.45, .444, .436] };
@@ -171,6 +171,10 @@ function walls(g, heads, m, level) {
     const cuts = data.openings.filter(o => o.k !== 'shut' && on(o.a) && on(o.b))
       .map(o => ({ type: o.k, from: Math.min(lo(o.a), lo(o.b)), to: Math.max(lo(o.a), lo(o.b)) }))
       .filter(o => o.to - o.from > .001);
+    // The first bay is drawn as one glazed opening. The entrance photo
+    // shows a narrow hinged leaf on its left and two fixed lights.
+    if (!upper && z === 12.83 && z1 === z)
+      cuts.push({ type: 'door', from: lo([2.2, z]), to: lo([1.2, z]) });
     const sharedWall = !upper && x === 10.62 && z === 0 && x1 === 10.62 && z1 === 8.54;
     const stops = [...new Set([0, len, ...cuts.flatMap(o => [o.from, o.to])])];
     if (sharedWall) stops.push(5.3); // the rest of this elevation backs onto the accessible WC
@@ -235,8 +239,8 @@ function walls(g, heads, m, level) {
         }
       }
       if (outer && glazed && k !== 'win') {
-        for (const side of [-1, 1]) {
-          const x = mid + side * Math.min(w * .28, .105);
+        for (const side of k === 'door' ? [1] : [-1, 1]) {
+          const x = k === 'door' ? l + .106 : mid + side * Math.min(w * .28, .105);
           line(seg, m.steel, [x, .655, outside * .106], [x, 1.009, outside * .106], .016);
           for (const y of [.703, .964]) line(seg, m.steel, [x, y, outside * .031], [x, y, outside * .105], .012);
         }
@@ -513,22 +517,22 @@ function changing(g, m) {
 
 function kitchen(g, m) {
   // Fluted return counter with grey top. The kitchen remains open behind it.
-  box(g, m.wood, 11.45, 0, 10.698, .6, 1, 2.9);
-  box(g, m.wood, 10.625, 0, 11.85, 1.05, 1, .6);
-  for (let i = 0; i < 54; i++) box(g, m.paint, 11.138, .068, 9.279 + i * .054, .026, .928, .023);
-  for (let i = 0; i < 30; i++) box(g, m.paint, 10.125 + i * .054, .068, 12.16, .022, .928, .024);
-  box(g, m.locker, 11.44, 1, 10.701, .696, .067, 2.995, .017);
-  box(g, m.locker, 10.565, 1, 11.85, 1.05, .067, .695, .017);
+  box(g, m.wood, 11.45, 0, 10.398, .6, 1, 2.3);
+  box(g, m.wood, 12.275, 0, 11.25, 1.05, 1, .6);
+  for (let i = 0; i < 43; i++) box(g, m.paint, 11.138, .068, 9.279 + i * .054, .026, .928, .023);
+  for (let i = 0; i < 30; i++) box(g, m.paint, 11.176 + i * .054, .068, 11.56, .022, .928, .024);
+  box(g, m.locker, 11.44, 1, 10.401, .696, .067, 2.395, .017);
+  box(g, m.locker, 12.316, 1, 11.25, 1.055, .067, .695, .017);
   // A thin sign panel ends above the worktop, leaving an open passage on either side.
-  box(g, m.paint, 11.721, 1.067, 10.67, .082, 1.174, 1.834);
-  label(g, 11.668, 1.809, 10.67, 1.427, .411, null, -turn);
-  label(g, 11.668, 1.457, 10.67, 1.421, .142, 'TC BANDOL TENNIS PADEL', -turn);
-  label(g, 11.668, 1.239, 10.67, .937, .091, 'BACK-OFFICE CUISINE', -turn);
+  box(g, m.paint, 11.721, 1.067, 10.49, .082, 1.174, 1.68);
+  label(g, 11.668, 1.809, 10.49, 1.427, .411, null, -turn);
+  label(g, 11.668, 1.457, 10.49, 1.421, .142, 'TC BANDOL TENNIS PADEL', -turn);
+  label(g, 11.668, 1.239, 10.49, .937, .091, 'BACK-OFFICE CUISINE', -turn);
   box(g, m.black, 11.45, 1.069, 9.485, .175, .16, .055);
   box(g, m.black, 11.444, 1.173, 9.485, .036, .214, .302, .012).rotation.z = -.27;
   box(g, m.trim, 11.249, 1.069, 9.743, .184, .062, .109, .017);
   box(g, m.trim, 11.499, 1.069, 10.02, .176, .142, .156, .018);
-  for (const z of [9.985, 11.039]) {
+  for (const z of [9.855, 10.844]) {
     disc(g, m.linen, 10.762, .71, z, .205, .067);
     for (const s of [-1, 1]) for (const t of [-1, 1]) line(g, m.wood, [10.762 + s * .166, 0, z + t * .166], [10.762 + s * .123, .719, z + t * .123], .024);
     line(g, m.wood, [10.617, .264, z - .155], [10.617, .264, z + .155], .018);
@@ -555,15 +559,14 @@ function kitchen(g, m) {
 }
 
 function salon(g, m, props) {
-  box(g, m.rug, 5.63, .003, 11.335, 3.12, .015, 2.49);
-  lounge(g, m, 5.618, 12.246, 2.057, PI);
-  lounge(g, m, 4.696, 10.403, .81, .372);
-  lounge(g, m, 6.561, 10.403, .81, -.379);
-  table(g, m, 5.621, 11.329, 1.113, .55, .354);
+  // Keep the aisle along the fireplace clear from the porch to the bar.
+  box(g, m.rug, 5.7, .003, 11.697, 4.03, .015, 1.965);
+  lounge(g, m, 5.7, 12.189, 2.057, PI);
+  lounge(g, m, 4.169, 11.337, .81, turn + .21);
+  lounge(g, m, 7.231, 11.337, .81, -turn - .21);
+  table(g, m, 5.7, 11.259, 1.242, .524, .354);
   box(g, m.stone, 4.72, .006, 8.879, 1.444, 2.927, .49);
   box(g, m.black, 4.72, 1.235, 9.141, 1.223, .696, .059, .024);
-  box(g, m.black, 4.72, .176, 9.135, .976, .648, .027);
-  box(g, m.concrete, 4.72, .033, 9.244, 1.6, .148, .39);
   // Pedestal, string bed, side clamps and tension head.
   disc(g, m.trim, 4.539, 0, 9.617, .283, .062);
   disc(g, m.trim, 4.539, .062, 9.617, .052, .834);
@@ -591,11 +594,11 @@ function salon(g, m, props) {
   }
   for (const x of [1.772, 2.838]) box(g, m.trim, x, 1.013, 8.672, .029, 1.113, .032);
   box(g, m.wood, 2.31, 1.79, 8.704, 1.382, .443, .054);
-  for (const z of [9.714, 12.019]) box(g, m.trim, .535, 0, z, .044, 1.55, .044);
-  box(g, m.wood, .533, 1.241, 10.872, .051, 1.037, 2.492);
+  for (const z of [9.714, 12.019]) box(g, m.trim, .535, 0, z, .044, 1.84, .044);
+  // Keep the side window visible through the open racket display.
+  for (const y of [1.278, 1.797])
+    box(g, m.trim, .533, y, 10.872, .038, .043, 2.349);
   label(g, 2.31, 2.023, 8.735, 1.141, .204, 'EYLAP', 0, '#fffdf6');
-  table(g, m, 2.749, 10.749, 1.327, .825);
-  for (let j = 0; j < 3; j++)for (let i = 0; i <= j + 1; i++) box(g, [m.paper, m.locker, m.navy][j], 2.361 + j * .389, .75 + i * .046, 10.737, .32, .046, .409, .018);
   for (let j = 0; j < 4; j++) {
     box(g, m.wood, .679, .145 + j * .295, 10.876, .414, .035, 2.323);
     for (let i = 0; i < 6; i++) for (const s of [-1, 1]) {
@@ -621,20 +624,22 @@ function salon(g, m, props) {
     p.traverse(o => { if (o.isMesh) o.material = o.material.clone(); });
     mount.add(p);
   }
-  // Slim uprights keep the trophy shelf attached when the wall tops are lifted.
-  for (const x of [7.338, 9.586]) box(g, m.trim, x, 1.016, 8.679, .038, 1.081, .038);
-  box(g, m.wood, 8.462, 2.097, 8.83, 2.673, .065, .345);
+  // Trophy ledge on the lounge side of the opening over reception.
+  const shelf = group(g, 7.65, 0, 10.655, -turn);
+  box(shelf, m.paint, 1.963, 0, -.115, .116, 2.218, .213);
+  box(shelf, m.paint, 0, 2.218, -.115, 4.042, .716, .213);
+  box(shelf, m.paper, 0, 2.222, .147, 2.673, .055, .323, .008);
   for (let i = 0; i < 6; i++) {
-    const x = 7.429 + i * .407;
-    disc(g, m.black, x, 2.164, 8.83, .082, .056);
-    disc(g, m.steel, x, 2.22, 8.83, .022, .162);
+    const x = -1.0175 + i * .407;
+    disc(shelf, m.black, x, 2.277, .155, .082, .056);
+    disc(shelf, m.steel, x, 2.333, .155, .022, .162);
     const h = .168 - .03 * (i % 3);
-    add(g, turned([[.019,0],[.046,.013],[.087,h*.39],[.102,h*.88],[.113,h],
-      [.103,h+.004],[.093,h*.87],[.074,h*.4],[.029,.022],[0,.022]], 16), m.steel, x, 2.382, 8.83);
+    add(shelf, turned([[.019,0],[.046,.013],[.087,h*.39],[.102,h*.88],[.113,h],
+      [.103,h+.004],[.093,h*.87],[.074,h*.4],[.029,.022],[0,.022]], 16), m.steel, x, 2.495, .155);
     for (const side of [-1,1]) {
       const arc = new THREE.CatmullRomCurve3([[.093,.81],[.143,.92],[.151,.59],[.064,.17]]
-        .map(([r,t]) => new THREE.Vector3(x + side*r, 2.382 + h*t, 8.83)));
-      add(g, new THREE.TubeGeometry(arc, 8, .008, 5), m.steel);
+        .map(([r,t]) => new THREE.Vector3(x + side*r, 2.495 + h*t, .155)));
+      add(shelf, new THREE.TubeGeometry(arc, 8, .008, 5), m.steel);
     }
   }
   pot(g, m, 9.682, 12.334, .742);
@@ -747,25 +752,36 @@ function foosball(g, m, x, z) {
   }
 }
 function terrace(g, roof, m) {
-  // 16.3 × 4.15 m on the plan des abords. Keep a central break for the ramp.
-  box(g, m.deck, 8.45, -.26, 14.905, 16.3, .26, 4.15);
-  box(g, m.trim, 8.45, -.042, 16.994, 16.301, .032, .028);
-  rail(g, m, [.362, 16.909], [7.954, 16.909]);
-  rail(g, m, [9.738, 16.909], [16.529, 16.909]);
+  // The porch follows the shallow RDC outline. Only the café projects
+  // out to the outer edge on the site plan. Leave the stair completely open.
+  box(g, m.deck, 3.75, -.26, 13.88, 6.9, .26, 2.1);
+  box(g, m.deck, 11.9, -.26, 14.905, 9.4, .26, 4.15);
+  box(g, m.deck, 2.85, -.26, 15.105, 5.1, .1375, .35);
+  for (const [y,z] of [[0,14.93],[-.1225,15.28]]) {
+    box(g, m.deck, 2.85, y-.035, z, 5.1, .035, .052, .006);
+    box(g, m.trim, 2.85, y-.054, z, 5.1, .016, .008);
+  }
+  box(g, m.trim, 11.9, -.042, 16.994, 9.4, .032, .028);
+  rail(g, m, [7.265, 14.972], [7.265, 16.909]);
+  rail(g, m, [7.265, 16.909], [16.529, 16.909]);
   rail(g, m, [16.529, 16.909], [16.529, 12.956]);
-  rail(g, m, [.362, 16.909], [.362, 14.558]);
-  // Ramp runs down to the asphalt. No step at the top of the approach.
-  const ramp = group(g, 8.846, 0, 16.978); ramp.rotation.x = .0545;
-  box(ramp, m.concrete, 0, -.084, 2.253, 1.732, .084, 4.51);
-  for (const x of [-.787, .787]) {
-    line(ramp, m.trim, [x, .878, .02], [x, .878, 4.45], .023);
-    for (const z of [.02, 2.211, 4.45]) line(ramp, m.trim, [x, 0, z], [x, .878, z], .02);
+  // 245 mm between the finished floor and the asphalt.
+  const ramp = group(g, 6.3, 0, 14.93);
+  const length = Math.hypot(4.9, .245);
+  ramp.rotation.x = Math.atan2(.245, 4.9);
+  box(ramp, m.deck, 0, -.255, length / 2, 1.8, .255, length);
+  for (const x of [-.818, .818]) {
+    line(ramp, m.trim, [x, .878, .02], [x, .878, length], .023);
+    for (const z of [.02, length / 2, length]) line(ramp, m.trim, [x, 0, z], [x, .878, z], .02);
   }
   for (const x of [.463, 5.11]) box(g, m.stone, x, 0, 14.329, .312, 2.729, .352);
   box(g, m.trim, 8.9, .002, 13.454, 1.67, .008, .936);
   for (let j = 0; j < 18; j++) box(g, m.black, 8.9, .009, 13.032 + j * .05, 1.635, .004, .036);
-  lounge(g, m, 2.764, 13.477, 2.187);
-  table(g, m, 2.764, 14.346, 1.09, .503, .364);
+  box(g, m.trim, 1.71, .002, 13.367, .983, .009, .748);
+  for (let j = 0; j < 14; j++) box(g, m.black, 1.71, .011, 13.03 + j*.05, .953, .004, .034);
+  lounge(g, m, 3.121, 13.477, 1.64);
+  lounge(g, m, 4.535, 13.582, .746, -.51);
+  table(g, m, 3.276, 14.289, .996, .467, .364);
   box(g, m.trim, .94, 0, 13.392, .4, .869, .413, .025);
   box(g, m.black, .94, .686, 13.606, .32, .104, .016);
   // Notice case and intercom between the pier and the reception doors.
@@ -781,12 +797,8 @@ function terrace(g, roof, m) {
   }
   box(roof, m.glass, 5.937, 1.22, 13.111, 1.076, .75, .008);
   box(roof, m.trim, 6.702, 1.196, 13.013, .166, .299, .042, .008);
-  // Two shallow risers and a projecting composite nosing.
-  box(g, m.deck, 4.136, -.258, 17.139, 7.49, .132, .305);
-  box(g, m.trim, 4.136, -.152, 17.293, 7.49, .019, .012);
-  box(g, m.trim, 8.444, -.228, 16.992, 16.21, .018, .012);
-  for (const x of [5.99, 11.07, 13.408, 15.464]) bistro(g, m, x, 15.596, turn);
-  pot(g, m, 7.389, 16.408, .858); pot(g, m, 16.023, 13.648, .94);
+  for (const x of [11.07, 13.408, 15.464]) bistro(g, m, x, 15.596, turn);
+  pot(g, m, 7.693, 16.408, .858); pot(g, m, 16.023, 13.648, .94);
   // The tiled porch remains under the roof. The freestanding aluminium pergola
   // covers the dining and lounge area and stops short of the trees.
   box(g, m.tile, -.637, -.26, 10.705, 1.87, .26, 4.31);
@@ -943,6 +955,7 @@ function roofs(g, up, m) {
   const returnWall = new THREE.ExtrudeGeometry(end, { depth: .277, bevelEnabled: false });
   returnWall.rotateY(-turn);
   add(g, mapUV(returnWall, 0, 0, 0), m.concrete, .437);
+  box(g, m.stone, 4.55, 2.933, 8.879, 1.104, .353, .49);
   box(g, m.stone, 4.278, 2.813, 7.221, .765, 2.345, .835);
   box(g, m.concrete, 4.278, 5.161, 7.221, .916, .125, .99);
   label(up, 10.593, 2.12, 12.995, 3.85, 1.03, null);
@@ -991,7 +1004,7 @@ function upperDeck(g, m) {
   box(g, m.trim, 10.703, .164, 1.023, .054, .044, 1.963);
 }
 
-export function buildProject(props, groundAt) {
+export function buildProject(props, groundAt, gate) {
   const root = new THREE.Group(), m = palette();
   root.name = 'Projet · TC Bandol';
   const plan = group(root, PLAN_ORIGIN.x, FINISH, PLAN_ORIGIN.z, turn);
@@ -1022,7 +1035,7 @@ export function buildProject(props, groundAt) {
   // Cover the photographic footprint of the old terrace and forecourt.
   slab(plan, m.asphalt, [[16.6, 12.86], [17.1, 20.7], [1, 21.56], [-8, 19.4], [-20.39, 16.91], [-20.39, 11.13], [-12.77, 12.8], [.3, 12.8]], -.245, .045);
   const gardenCrown = group(root);
-  landscape(root, groundAt, m, box, line, disc, add, gardenCrown);
+  landscape(root, groundAt, m, box, line, disc, add, gardenCrown, gate);
   // The ivy uses site coordinates. Keep its world transform when lifting
   // the upper portion of the façade for the ground-floor plan.
   roofsGroup.attach(gardenCrown);

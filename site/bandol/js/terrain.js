@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CLUB, FLAT_RECT } from './config.js';
+import { ACCESS, walkGrade, CLUB, FLAT_RECT } from './config.js';
 import { waterNormal } from './textures.js';
 import { pbrSet } from './materials.js';
 import { buildPines } from './pines.js';
@@ -84,7 +84,19 @@ export async function buildTerrain(scene, { ortho, terrain, buildings, avoid, su
     }
     for (let k = 0; k < G * G; k++) if (!keep[k] && z[k] > -1.6) z[k] = Math.min(z[k], 0.3) - 1.9;
   }
-  const heightAt = (x, zz) => bilerp(x, zz) + reliefAt(relief.banks, x - CLUB.x, zz - CLUB.z);
+  const heightAt = (x, zz) => {
+    const u = x - CLUB.x, v = zz - CLUB.z;
+    const h = bilerp(x, zz) + reliefAt(relief.banks, u, v);
+    // Cut the baked bank down to grade under both paths. Allow for the
+    // 1.3 m grid spacing so no terrain triangles poke through the paving.
+    const crossing = Math.max(14 - u, u - 21.6, Math.abs(v - ACCESS.z) - ACCESS.half);
+    const walk = Math.max(18.82 - u, u - 20.5, -9 - v, v - 25.4);
+    const link = Math.max(10 - u, u - 13, 15 - v, v - 25.4);
+    const avenue = Math.max(10 - u, u - 60, Math.abs(v - 27.2) - 1.8);
+    const d = Math.min(crossing, walk, link, avenue);
+    const grade = avenue < 2.45 ? walkGrade(u) - .075 : -.047;
+    return THREE.MathUtils.lerp(clubY + grade, h, THREE.MathUtils.smoothstep(d, 1.22, 2.45));
+  };
 
   // The shoreline comes from the photos, not the altimetry: its 6 m grid cuts the coast in blobs.
   // Retried like the materials' textures: a dropped request on a phone network left the loader at 92%.

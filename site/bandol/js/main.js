@@ -9,7 +9,7 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { HighlightPass } from './glow.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
-import { CLUB, COLORS, HOTSPOTS, GEO, PADEL, TENNIS_SURFACE, NOT_TENNIS } from './config.js';
+import { ACCESS, CLUB, COLORS, HOTSPOTS, GEO, PADEL, TENNIS_SURFACE, NOT_TENNIS } from './config.js';
 import { siteVisibility } from './visibility.js';
 import { buildTerrain } from './terrain.js';
 import { buildClubhouse, setProps } from './clubhouse.js';
@@ -233,10 +233,18 @@ const local = (x, y, z) => new THREE.Vector3(CLUB.x + x, Y0 + y, CLUB.z + z);
 
 const courts = new THREE.Group();
 courts.name = 'courts';
+let gate;
 tennis.forEach(({ p, f }) => {
   const others = frames.filter((o) => o !== f);
+  let wicket;
+  if (p.id === ACCESS.pitch) {
+    const co = Math.cos(f.ang), si = Math.sin(f.ang);
+    wicket = (CLUB.z + ACCESS.z - f.c.y - f.W / 2 * si) / co;
+    gate = { x: f.c.x - CLUB.x - f.W / 2 * co + wicket * si,
+      y: footing(f, world.heightAt).y - Y0, skew: si / co };
+  }
   courts.add(tennisCourt(p.pts, TENNIS_SURFACE[p.id] || 'hard', world.heightAt, {
-    fenceSkip: (mid) => others.some((o) => inFrame(o, mid.x, mid.y, 1.5)),
+    wicket, fenceSkip: (mid) => others.some((o) => inFrame(o, mid.x, mid.y, 1.5)),
   }));
 });
 PADEL.forEach((d) => courts.add(padelCourt(d, world.heightAt)));
@@ -285,7 +293,7 @@ const clubs = {
   before: buildClubhouse('before'),
   after: buildProject(
     { gilera, vespa, padel: padelRacket, tennis: tennisRacket },
-    (x, z) => world.heightAt(CLUB.x + x, CLUB.z + z) - Y0
+    (x, z) => world.heightAt(CLUB.x + x, CLUB.z + z) - Y0, gate
   ),
 };
 for (const v of ['before', 'after']) {
@@ -386,7 +394,8 @@ function frameStop(h, duration) {
   const reach = { terrasse2: 9.25, entree: 10.7, scooters: 8.4, extension: 10.2, cour: 13, acces: 12 };
   const fov = h.interior ? FOV : THREE.MathUtils.clamp(
     Math.atan(half / (reach[h.id] || 18)) * 360 / Math.PI, FOV, phone ? 82 : 53);
-  const distance = half / Math.tan(fov * Math.PI / 360);
+  // On portrait screens the FOV limit can push the eye into the hedge.
+  const distance = Math.min(h.id === 'entree' ? 10.9 : Infinity, half / Math.tan(fov * Math.PI / 360));
   const eye = new THREE.Vector3(...h.cam).multiplyScalar(distance);
   flyTo(eye.add(a), a, duration, fov);
 }

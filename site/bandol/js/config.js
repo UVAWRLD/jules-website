@@ -16,10 +16,19 @@ export const COLORS = {
 // Areas kept free of generated pines and flattened under the model (club-local).
 export const CLEAR_RECTS = [
   [32.7, 35.8, 38.1, 44.2], // padel kiosk
+  [14, 1.5, 22, 5.6],    // crossing to the first court
+  [9.4, 15, 14.1, 29.5], // forecourt to the pines
+  [14, 24.9, 61, 29.5],  // cross path between tennis and padel
+  [18.3, -10, 21, 26],   // footway along the fence
   [-14, -14, 16, 15],     // building, front and side terraces
   [-2, 14.5, 9.2, 25],    // deck of the terrace under the pines (the pines stand round it)
   [-2, 23.8, 6.1, 37.6],  // scooter parking
 ];
+// First court west sideline. The break in the planting is aligned with
+// the wicket, just north of the net. Dimensions are estimates from the aerial.
+export const ACCESS = { pitch: 232498803, z: 3.55, half: 1.22 };
+// Downhill from the club platform to the padel courts, in site metres.
+export const walkGrade = x => .028 - .043 * Math.max(0, x - 20.5);
 export const FLAT_RECT = [-18, -14, 17, 40];
 
 // Courts (world metres). Padel cages read off the orthophoto; tennis comes from OSM pitches.
@@ -46,7 +55,7 @@ export const CHAPTERS = [
 // Look-at in the drawing's (north,east) axes, then eye direction in site axes,
 // and the width of the subject in metres. The camera fits the available viewport.
 const ground = {
-  salon: [4.16, 10.65, 5, 10, 6, 9.7],
+  salon: [4.85, 10.65, 4.8, 11, 6.4, 10.35],
   accueil: [10.65, 10.62, 2, 6, 8, 6.7],
   cuisine: [14.05, 10.69, 5, 10, 4, 6.9],
   reserve: [6.27, 7.43, -4, 10, -3, 4.5],
@@ -71,7 +80,7 @@ const upstairs = {
 const outside = {
   clubhouse: [8.07, 12.63, 17, 6, 9, 22, 3.69],
   terrasse1: [8.65, 14.63, 10, 7, -2, 19.8, 1.07],
-  entree: [8.35, 12.82, 11, 1.05, 4.6, 11.25, 2.43],
+  entree: [3.6, 13.6, 11, .52, 5.1, 10.4, 1.85],
   acces: [6.07, 5.83, -8, 6, 5, 13, 1.09],
   terrasse2: [-3.3, 11.28, 9, 1.07, 1.61, 10.6, 1.41],
   extension: [-9.54, 11.25, 8, 7, -3, 12.2, 1.03],

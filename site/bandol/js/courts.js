@@ -189,7 +189,7 @@ export function footing(f, heightAt) {
 }
 
 /** Tennis court from a 4-point OSM polygon (closed). */
-export function tennisCourt(pts, surface, heightAt, { fenceSkip = () => false } = {}) {
+export function tennisCourt(pts, surface, heightAt, { fenceSkip = () => false, wicket } = {}) {
   const { c, ang, W, L } = courtFrame(pts);
   const { y, depth } = footing({ c, ang, W, L }, heightAt);
 
@@ -210,7 +210,18 @@ export function tennisCourt(pts, surface, heightAt, { fenceSkip = () => false } 
     const mid = world((ax + bx) / 2, (az + bz) / 2);
     if (fenceSkip(mid)) continue;
     const len = Math.hypot(bx - ax, bz - az);
-    g.add(fenceRun(len, 4, ax, az, Math.atan2(-(bz - az), bx - ax)));
+    if (i === 3 && Number.isFinite(wicket)) {
+      // Split both mesh and windscreen. Keep the netting above the lintel.
+      const half = .81, lintel = 2.24;
+      g.add(fenceRun(az - wicket - half, 4, ax, az, Math.PI / 2));
+      g.add(fenceRun(wicket - half - bz, 4, ax, wicket - half, Math.PI / 2));
+      g.add(box(.065, .075, 2 * half, FRAME, ax, lintel, wicket));
+      const transom = new THREE.Mesh(new THREE.PlaneGeometry(2 * half, 4 - lintel),
+        meshMat(2 * half, 4 - lintel));
+      transom.rotation.y = Math.PI / 2;
+      transom.position.set(ax, (4 + lintel) / 2, wicket);
+      g.add(transom);
+    } else g.add(fenceRun(len, 4, ax, az, Math.atan2(-(bz - az), bx - ax)));
   }
   // floodlights at the four corners
   corners.forEach(([x, z]) => g.add(lightPole(10, x * 1.04, z * 1.02, Math.atan2(-x, -z))));
