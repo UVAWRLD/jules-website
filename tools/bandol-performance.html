@@ -55,7 +55,24 @@ code{font-size:.95em;overflow-wrap:anywhere}
 <main>
 <header><span>TC Bandol &nbsp; / &nbsp; Padel Horizon</span><span>3D visit &nbsp; · &nbsp; 20 December 2026</span><a href="http://127.0.0.1:8781/bandol/3d/">Open local visit ↗</a></header>
 <h1>Bandol in relief</h1>
-<p class="lead">The new site model averages 11.56 ms of GPU time at 2240 × 1260. The previous landscape build averaged 13.97 ms. Both delivered about 30 FPS in this browser, where an empty animation loop also took 33.30 ms.</p>
+<p class="lead">The current material study averaged 12.75 ms of GPU time across four views. The browser delivered 30.02 FPS at 2240 × 1260. Empty animation callbacks were already 33.50 ms apart.</p>
+<section>
+<div class="tag">Current visit &nbsp; / &nbsp; 9e45b14</div>
+<h2>Materials and revised layout</h2>
+<p>Compared with the earlier relief build, GPU time rose from 11.56 to 12.75 ms and draw calls rose from 139 to 174. This comparison includes the intervening furniture, landscape and layout changes. The mean frame interval changed from 33.29 to 33.31 ms.</p>
+<div class="scroll"><table>
+<thead><tr><th>View</th><th>GPU ms</th><th>JS ms</th><th>Calls</th><th>Triangles</th><th>Mean ms</th><th>p95 ms</th></tr></thead>
+<tbody>
+<tr><td>Entrance</td><td>14.54</td><td>2.35</td><td>190</td><td>553,059</td><td>33.45</td><td>35.60</td></tr>
+<tr><td>Terrace</td><td>12.15</td><td>2.11</td><td>162</td><td>498,205</td><td>33.30</td><td>35.30</td></tr>
+<tr><td>Ground floor</td><td>10.86</td><td>1.50</td><td>85</td><td>322,984</td><td>33.26</td><td>36.30</td></tr>
+<tr><td>Site</td><td>13.42</td><td>2.80</td><td>258</td><td>586,211</td><td>33.23</td><td>35.50</td></tr>
+<tr><th>Overall</th><td>12.75</td><td>2.19</td><td>174</td><td>490,115</td><td>33.31</td><td>35.90</td></tr>
+</tbody></table></div>
+<p class="note">One run of 168 frames, 356 geometries and 100 textures at the end of the route. The GPU finished within 16.67 ms on average in each view. Sustained 60 FPS on a physical phone remains unverified. The visual comparisons and five timing passes below apply only to the earlier builds.</p>
+</section>
+<h2>Earlier landscape comparison</h2>
+<p>The relief build averages 11.56 ms of GPU time at 2240 × 1260. The previous landscape build averaged 13.97 ms. Both delivered about 30 FPS in this browser, where an empty animation loop also took 33.30 ms.</p>
 <div class="cards">
 <div><b>GPU time</b><strong>−17.3%</strong><small>13.97 → 11.56 ms</small></div>
 <div><b>JS + submission</b><strong>−39.2%</strong><small>3.70 → 2.25 ms</small></div>
@@ -69,7 +86,7 @@ code{font-size:.95em;overflow-wrap:anywhere}
 <select id="metric" aria-label="Chart metric"><option>GPU time · ms</option><option>JS + submission · ms</option><option>Draw calls</option><option>Triangles</option><option>Frame interval · ms</option><option>95th percentile · ms</option></select></div>
 <div class="legend"><span>Previous landscape · bfd781f</span><span>Blender relief · 46eac2d</span></div>
 <div id="bars" aria-live="polite"></div>
-<p class="note">Each pair below runs from the previous landscape to the current build. The counts include all enabled composer passes. Geometry and texture counts are renderer resources observed by the end of the route, not sizes in bytes.</p>
+<p class="note">Each pair below runs from the previous landscape to the relief build. The counts include all enabled composer passes. Geometry and texture counts are renderer resources observed by the end of the route, not sizes in bytes.</p>
 <div class="scroll">
 <table id="views">
 <thead><tr><th>View</th><th>GPU ms</th><th>JS ms</th><th>Calls</th><th>Triangles</th><th>Mean ms</th><th>p95 ms</th></tr></thead>
@@ -153,7 +170,7 @@ code{font-size:.95em;overflow-wrap:anywhere}
 <p>For the visual check, use <code>&amp;pixels=save</code> on the reference version and <code>&amp;pixels=compare</code> on the final version in the same tab and origin. Readback happens during warmup. Use <code>&amp;pixels=clear</code> to compare and remove the stored samples. The benchmark only loads when requested.</p>
 </details>
 </section>
-<footer><code>bandol/visite-3d-relief-blender</code><code>git diff bfd781f..46eac2d -- site/bandol tools/bandol-*</code></footer>
+<footer><code>bandol/visite-3d-matieres</code><code>git diff 8d6eabf..9e45b14 -- site/bandol</code></footer>
 </main>
 <script>
 const selector = document.getElementById('metric');
