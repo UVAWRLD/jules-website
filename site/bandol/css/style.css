@@ -259,6 +259,7 @@ body.panel-open #changes button { padding: 6px 8px; justify-content: center; }
   background: var(--glass); backdrop-filter: blur(24px) saturate(1.2); -webkit-backdrop-filter: blur(24px) saturate(1.2);
   box-shadow: inset 0 0 0 1px var(--hair);
 }
+#mode[hidden] { display: none !important; }
 .seg { display: flex; position: relative; padding: 0; border-radius: 999px; background: rgb(255 255 255 / .05); }
 .seg button, .chapters button {
   position: relative; z-index: 1; padding: 8px 16px; border-radius: 999px; font-size: 12px; line-height: 16px; color: var(--ink-3);
@@ -399,14 +400,13 @@ body.panel-open #changes button { padding: 6px 8px; justify-content: center; }
   #media .frame { width: min(100%, calc(40dvh * var(--ratio, .75))); }
   .two-tone { font-size: 28px; line-height: 30px; }
   #p-title { font-size: clamp(20px, 5.9vw, 30px); line-height: 1.15; }
-  #changes { display: none; }
-  body.ready:not(.panel-open, .gallery-open, .photo, .matching, .revealing) #room-picker {
-    display: block; position: fixed; top: calc(64px + env(safe-area-inset-top)); left: 16px; z-index: 5;
-    width: 108px; height: 40px; padding: 0 10px; border: 0; border-radius: 20px;
-    font: inherit; font-size: 16px; color: var(--ink); background: var(--glass);
-    backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px);
-    box-shadow: inset 0 0 0 1px var(--hair);
-  }
+  /* the stops as a slim numbered rail on the right, as on the live site */
+  #changes { right: 16px; top: calc(116px + env(safe-area-inset-top)); translate: none; max-height: calc(100dvh - 264px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); padding: 4px; border-radius: 20px; }
+  body.ready.explored:not(.revealing) #changes { visibility: visible; opacity: 1; pointer-events: auto; } /* 24 stops: shown once the intro text has gone */
+  body.ready.panel-open #changes { opacity: 0; pointer-events: none; }
+  #changes h2, #changes .ch-title { display: none; }
+  #changes ol + h2 { display: block; height: 1px; padding: 0; margin: 4px 8px; background: var(--hair); font-size: 0; }
+  #changes button { padding: 2px 6px; font-size: 10px; line-height: 14px; justify-content: center; } /* all 28 stops fit on a 812px-tall phone */
   #scan { left: auto; right: 16px; translate: none; bottom: 72px; gap: 8px; padding: 6px 12px; letter-spacing: .06em; } /* beside the Existant / Projet pill */
   #scan i { width: 48px; }
 

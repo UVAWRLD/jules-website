@@ -367,9 +367,12 @@ function fitOverview() {
     OVERVIEW.pos.copy(local(27, 190, 22));
     return;
   }
-  const span = Math.max(23, (innerWidth <= 720 ? 31 : 38) / camera.aspect);
-  OVERVIEW.pos.set(1, .48, .61).normalize()
-    .multiplyScalar(span / (2 * Math.tan(FOV * Math.PI / 360))).add(OVERVIEW.target);
+  // The opening view of the live site: the whole Capelan from high up, the club house in the middle.
+  const phone = innerWidth <= 720;
+  OVERVIEW.target.copy(phone ? local(4, 0, 40) : local(4, 0, 26));
+  OVERVIEW.pos.copy(OVERVIEW.target).add(phone
+    ? new THREE.Vector3(Math.sin(0.524) * Math.cos(0.314), Math.sin(0.314), Math.cos(0.524) * Math.cos(0.314)).multiplyScalar(420)
+    : new THREE.Vector3(80, 132, 158).multiplyScalar(LENS));
 }
 fitOverview();
 let fly = null;

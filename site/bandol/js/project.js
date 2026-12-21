@@ -579,7 +579,6 @@ function kitchen(g, m) {
   box(g, m.paint, 11.721, 1.067, 10.49, .082, 1.174, 1.68);
   label(g, 11.668, 1.809, 10.49, 1.427, .411, null, -turn);
   label(g, 11.668, 1.457, 10.49, 1.421, .142, 'TC BANDOL TENNIS PADEL', -turn);
-  label(g, 11.668, 1.239, 10.49, .937, .091, 'BACK-OFFICE CUISINE', -turn);
   box(g, m.black, 11.45, 1.069, 9.485, .175, .16, .055);
   box(g, m.black, 11.444, 1.173, 9.485, .036, .214, .302, .012).rotation.z = -.27;
   box(g, m.trim, 11.249, 1.069, 9.743, .184, .062, .109, .017);

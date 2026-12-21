@@ -462,7 +462,7 @@ function buildInterior(g, m) {
     leaf.add(boxMM(-0.02, 0, 0.0, 0.02, 2.03, 0.86, m.oak));
     const h = mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.14, 8), m.steel); h.rotation.x = Math.PI / 2; h.position.set(-0.05, 1.02, 0.78); leaf.add(h);
     leaf.position.set(3.12, 0.05, 6.02); leaf.rotation.y = 0.62; g.add(leaf); }
-  { const tex = T.signTexture([['BACK-OFFICE  ·  CUISINE', 104, 152, 16]], { width: 2048, height: 256, color: '#3b2f22' });
+  { const tex = T.signTexture([['BACK-OFFICE  ·  RÉSERVE', 104, 152, 16]], { width: 2048, height: 256, color: '#3b2f22' });
     const plq = new THREE.Mesh(new THREE.PlaneGeometry(0.96, 0.12), new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.6, depthWrite: false }));
     plq.position.set(3.044, 2.32, 6.45); plq.rotation.y = -Math.PI / 2; g.add(plq);
     g.add(boxMM(3.046, 2.24, 5.95, 3.05, 2.4, 6.95, new THREE.MeshStandardMaterial({ color: 0xd8c09a, roughness: 0.55 }))); }
