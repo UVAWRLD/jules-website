@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { loadFinishes } from './finishes.js';
 
 // Bandol texture pack: seamless colour maps made for this site,
 // with normal and ORM (R = ambient occlusion, G = roughness) maps baked from them: assets/tex/<id>/{diff,nor,orm}.jpg
@@ -15,7 +16,7 @@ import * as THREE from 'three';
 //   relief   strength of the normal map (default 1)
 //   hi       has 2048 px colour and normal maps in hi/, shared by all devices
 const SETS = {
-  stone:      { id: 'stone', relief: 2.16, hi: true, metres: 2.0 },
+  stone:      { id: 'stone', relief: 2.42, detail: true, hi: true, metres: 2.0 },
   concrete:   { id: 'concrete', relief: 1.65, hi: true, metres: 2.4, scatter: [0.25, 0.25] },
   crepi:      { id: 'crepi', relief: 1.4, metres: 2.0, detail: true, scatter: [0, 0], weather: 1.3 },
   render:     { id: 'render', relief: 1.3, metres: 1.5, detail: true, scatter: [0, 0], weather: 1.2 },
@@ -54,7 +55,7 @@ async function load(url, color, metres, aniso) {
 
 export async function loadPBR(renderer, { hi = false, omit = [] } = {}) {
   const aniso = Math.min(16, renderer.capabilities.getMaxAnisotropy());
-  await Promise.all(Object.entries(SETS).map(async ([key, { id, metres, hi: big }]) => {
+  await Promise.all([loadFinishes(aniso), ...Object.entries(SETS).map(async ([key, { id, metres, hi: big }]) => {
     if (omit.includes(key)) return;
     const base = `assets/tex/${id}/`, sharp = base + (hi && big ? 'hi/' : '');
     const [map, normalMap, orm] = await Promise.all([
@@ -63,7 +64,7 @@ export async function loadPBR(renderer, { hi = false, omit = [] } = {}) {
       load(base + 'orm.jpg', false, metres, aniso),
     ]);
     cache[key] = { map, normalMap, orm, metres };
-  }));
+  })]);
   return cache;
 }
 

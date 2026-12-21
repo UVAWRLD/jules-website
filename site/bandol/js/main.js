@@ -1,5 +1,6 @@
 import { buildProject } from './project.js';
 import * as THREE from 'three';
+import { coast } from './coast.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -60,6 +61,8 @@ function drawBackdrop(t) {
 }
 drawBackdrop(0);
 scene.background = bgTex;
+const horizon = coast(reveal.uClay);
+scene.add(horizon);
 scene.fog = new THREE.Fog(0xece8e1, 62, 268);
 
 // Long lens: a flatter, near-axonometric view (less perspective skew), like a model shot from afar.
@@ -78,13 +81,13 @@ controls.zoomSpeed = 0.8;
 const sun = new THREE.DirectionalLight(0xfff1e4, 2.5);
 sun.castShadow = true;
 sun.shadow.mapSize.setScalar(2048);
-sun.shadow.bias = -.000065;
+sun.shadow.bias = -.000031;
 sun.shadow.normalBias = 0.05;
 sun.shadow.intensity = 0;
 const sc = sun.shadow.camera;
 sc.left = sc.bottom = -165; sc.right = sc.top = 165; sc.near = 1; sc.far = 700;
 scene.add(sun, sun.target);
-const hemi = new THREE.HemisphereLight(0xd6e2f0, 0x4a3a2a, 0.35);
+const hemi = new THREE.HemisphereLight(0xd6e2f0, 0xa88866, 0.35);
 scene.add(hemi);
 
 // --- Load ---------------------------------------------------------------------
@@ -146,11 +149,17 @@ async function field(file, bytes) {
 }
 async function loadRelief() {
   const optional = p => p.catch(e => { console.warn('Bandol relief', e); return null; });
-  const [soil, banks, sky] = await Promise.all([
+  const [soil, banks, sky, lower, upper] = await Promise.all([
     optional(new THREE.TextureLoader().loadAsync('assets/relief/soil.jpg')),
     optional(field('banks.bin', 2 * 121 * 121)),
     optional(field('sky.gz', 96 * 36 * 160)),
+    ...['parvis', 'etage'].map(id => optional(new THREE.TextureLoader().loadAsync(`assets/relief/${id}.jpg`))),
   ]);
+  if (lower && upper) {
+    lower.colorSpace = upper.colorSpace = THREE.SRGBColorSpace;
+    probes.lower.value = lower;
+    probes.upper.value = upper;
+  }
   if (soil) soil.colorSpace = THREE.SRGBColorSpace;
   if (sky) {
     const tex = new THREE.Data3DTexture(new Uint8Array(sky), 96, 36, 160);
@@ -188,13 +197,13 @@ ortho.anisotropy = renderer.capabilities.getMaxAnisotropy();
 let environment;
 if (hdr) {
   const pm = new THREE.PMREMGenerator(renderer);
-  // The sun in this sky reaches ~113,000, past the largest half float (65,504) that the environment
-  // map is stored in. iPhone GPUs turn that overflow into infinity, the blur turns it into NaN, and
-  // every lit surface renders black. So the environment is built from a copy capped just below it.
+  // The photographic sky has a second, very low sun with radiance reaching
+  // 113,000. Keep the highlights for metal and glass, but let the directional
+  // source provide the shadow-casting daylight. This also avoids FP16 overflow.
   let src = hdr;
   if (hdr.type === THREE.FloatType) {
     const d = hdr.image.data, h = new Uint16Array(d.length);
-    for (let i = 0; i < d.length; i++) h[i] = THREE.DataUtils.toHalfFloat(Math.min(d[i], 65000));
+    for (let i = 0; i < d.length; i++) h[i] = THREE.DataUtils.toHalfFloat(Math.min(d[i], 55));
     src = new THREE.DataTexture(h, hdr.image.width, hdr.image.height, hdr.format, THREE.HalfFloatType);
     Object.assign(src, { mapping: hdr.mapping, colorSpace: hdr.colorSpace, flipY: hdr.flipY, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
     src.needsUpdate = true;
@@ -330,7 +339,7 @@ function setMode(next, animate = true) {
 let interior = false, level = 0;
 function setInterior(on, lv = 0) {
   wake();
-  probes.strength.value = on ? .32 : 1; // the cutaway opens to the sky
+  probes.strength.value = on ? .58 : 1; // the cutaway opens to the sky
   interior = on; level = on ? lv : 0;
   const up = on && level === 1;
   const c = clubs.after;
@@ -374,7 +383,7 @@ function frameStop(h, duration) {
   // At the long overview focal length the lens sits behind the court
   // fence or among the crowns. Fit a wider lens to the same plan anchor.
   const half = h.width * innerHeight / (2 * space);
-  const reach = { terrasse2: 10.8, entree: 12, scooters: 8.4, extension: 10.2, cour: 13, acces: 12 };
+  const reach = { terrasse2: 9.25, entree: 10.7, scooters: 8.4, extension: 10.2, cour: 13, acces: 12 };
   const fov = h.interior ? FOV : THREE.MathUtils.clamp(
     Math.atan(half / (reach[h.id] || 18)) * 360 / Math.PI, FOV, phone ? 82 : 53);
   const distance = half / Math.tan(fov * Math.PI / 360);
@@ -531,6 +540,8 @@ function tick() {
   // Keep enough depth precision for the 15 mm forecourt reveal at aerial
   // scale. GTAOPass reads the current camera projection on each render.
   const viewDistance = camera.position.distanceTo(controls.target);
+  horizon.visible = reveal.uClay.value < .999 && viewDistance < 125 &&
+    (camera.position.y - controls.target.y) / viewDistance < Math.sin(camera.fov * Math.PI / 360 + .18);
   scene.fog.near = viewDistance + 18;
   scene.fog.far = viewDistance + 224 + reveal.uClay.value * 320;
   const near = viewDistance < 42 ? .35 : viewDistance < 115 ? 1.5 : viewDistance < 300 ? 6 : 18;
@@ -622,14 +633,15 @@ function tick() {
   // The scene doesn't move during the intro, only the camera (and with it the little billboard
   // figures): their shadows are refreshed every 4th frame there instead of every frame.
   // At room scale use the same shadow budget over a smaller patch of ground.
-  const span = interior ? 14 : currentStop ? 25 : viewDistance < 94 ? 32 : viewDistance < 210 ? 69 : 165;
+  const span = interior ? 11 : currentStop ? 18 : viewDistance < 94 ? 32 : viewDistance < 210 ? 69 : 165;
   if (sc.right !== span || shadowDirty) {
     sun.target.position.copy(controls.target);
     sun.position.set(90, 150, 115).add(controls.target);
     sc.left = sc.bottom = -span;
     sc.right = sc.top = span;
     sc.updateProjectionMatrix();
-    sun.shadow.normalBias = span <= 32 ? .016 : .042;
+    sun.shadow.normalBias = Math.max(.009, span / 1750);
+    sun.shadow.bias = -Math.min(.00016, span / 910000);
     shadowDirty = true;
   }
   if (scan || shadowDirty || (intro && ++introShadow % 4 === 0)) { renderer.shadowMap.needsUpdate = true; shadowDirty = false; }
@@ -708,7 +720,16 @@ composer.setSize(innerWidth, innerHeight);
 composer.addPass(new RenderPass(scene, camera));
 const gtao = new GTAOPass(scene, camera, innerWidth, innerHeight);
 gtao.updateGtaoMaterial({ radius: .83, distanceExponent: 1.4, thickness: .64, scale: 1.0, samples: 12 });
-gtao.blendIntensity = .64;
+gtao.blendIntensity = .75;
+// The normal prepass treats an entire needle card as a solid quad and
+// glass as an opaque wall. Leave only the actual opaque volumes for GTAO.
+const overrideVisibility = gtao.overrideVisibility.bind(gtao);
+gtao.overrideVisibility = () => {
+  overrideVisibility();
+  scene.traverseVisible(o => {
+    if (o === horizon || o.material?.transparent || o.material?.alphaTest > 0) o.visible = false;
+  });
+};
 composer.addPass(gtao);
 // Tilt-shift: a gentle diorama blur above and below the focus band, stronger the further out we are.
 const tiltH = new ShaderPass(HorizontalTiltShiftShader), tiltV = new ShaderPass(VerticalTiltShiftShader);
@@ -785,8 +806,9 @@ const LOOK = {
 function applyLook(t) {
   drawBackdrop(t);
   hemi.color.lerpColors(LOOK.hemi[0], LOOK.hemi[1], t);
-  hemi.intensity = .44 + .18 * t;
-  scene.environmentIntensity = .67 - .24 * t;
+  hemi.intensity = .78 - .16 * t;
+  scene.environmentIntensity = .71 - .28 * t;
+  sun.intensity = 3.25 - .75 * t;
   sun.color.lerpColors(LOOK.sun[0], LOOK.sun[1], t);
   scene.fog.color.lerpColors(LOOK.fog[0], LOOK.fog[1], t);
   renderer.toneMappingExposure = .9 - .08 * t;
@@ -888,6 +910,8 @@ function captureCourt() {
   eye.position.copy(local(7.1, 2.05, -.1));
   eye.lookAt(local(16, 2.05, -.1));
   const target = renderer.getRenderTarget();
+  const wasVisible = horizon.visible;
+  horizon.visible = true;
   glass.visible = false;
   try {
     renderer.setRenderTarget(courtView);
@@ -896,6 +920,7 @@ function captureCourt() {
   } finally {
     renderer.setRenderTarget(target);
     glass.visible = true;
+    horizon.visible = wasVisible;
   }
 }
 
@@ -1047,7 +1072,7 @@ addEventListener('pagehide', event => {
   observeState.disconnect();
   controls.dispose();
   photo.exit();
-  const assets = new Set([bgTex, hdr, environment, sun.shadow, courtView, probes.sky.value]);
+  const assets = new Set([bgTex, hdr, environment, sun.shadow, courtView, probes.sky.value, probes.lower.value, probes.upper.value]);
   const material = m => {
     if (!m || assets.has(m)) return;
     assets.add(m);

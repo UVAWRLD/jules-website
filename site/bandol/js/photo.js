@@ -42,6 +42,8 @@ export function createPhotoMode({ renderer, scene, camera, sun, env, isClay, ras
       n = new (m.isMeshPhysicalMaterial ? THREE.MeshPhysicalMaterial : THREE.MeshStandardMaterial)();
       for (const k of ['color', 'emissive']) if (m[k]) n[k].copy(m[k]);
       for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'alphaMap']) n[k] = m[k] || null;
+      // Node heights are linear scalar data, not a colour texture.
+      if (m.map && m.map === m.bumpMap && m.map.colorSpace === THREE.NoColorSpace) n.map = null;
       if (m.normalScale) n.normalScale.copy(m.normalScale);
       Object.assign(n, {
         roughness: m.roughness ?? 0.8, metalness: m.metalness ?? 0, emissiveIntensity: m.emissiveIntensity ?? 1,
@@ -107,7 +109,7 @@ export function createPhotoMode({ renderer, scene, camera, sun, env, isClay, ras
     const s = new THREE.Scene();
     scene.updateMatrixWorld(true);
     scene.traverseVisible((o) => {
-      if (!o.isMesh) return;
+      if (!o.isMesh || o.userData.backdrop) return;
       if (o.isInstancedMesh) { if (o.count) s.add(expand(o)); return; }
       const mats = Array.isArray(o.material) ? o.material.map((m) => convert(m)) : convert(o.material);
       const m = new THREE.Mesh(o.geometry, mats);

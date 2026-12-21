@@ -1,8 +1,9 @@
 // Metres in the same orientation as the drawing in plan/index.html.
 // x points north, z points east. Rotate the whole drawing once at the site origin.
 import * as THREE from 'three';
+import { finish } from './finishes.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { landscape, oliveSpray } from './landscape.js';
+import { landscape, oliveSpray, cycad } from './landscape.js';
 import { pbr, tileMaterial } from './materials.js';
 import { scooter, channels } from './geo.js';
 import { PLAN_ORIGIN } from './config.js';
@@ -66,52 +67,44 @@ function run(g, a, b, y = 0) {
   return [group(g, a[0], y, a[1], -Math.atan2(dz, dx)), Math.hypot(dx, dz)];
 }
 
-function finish(kind) {
-  // A small repeat of brushed composite, honed tile or grass-filled permeable paving.
+function grassPavers() {
   const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 512;
+  canvas.width = canvas.height = 256;
   const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#b0ada6';
+  ctx.fillRect(0, 0, 256, 256);
   let seed = 47;
   const rand = () => ((seed = seed * 16807 % 2147483647) / 2147483647);
-  const board = kind === 'deck', paving = kind === 'grid';
-  const n = board ? 12 : paving ? 10 : 4, s = 512 / n;
-  ctx.fillStyle = board ? '#9f8e7d' : paving ? '#b0ada6' : '#aea292';
-  ctx.fillRect(0, 0, 512, 512);
-  for (let j = 0; j < n; j++) for (let i = 0; i < (board ? 1 : n); i++) {
-    const x = i * s, z = j * s;
-    ctx.fillStyle = paving ? (rand() > .48 ? '#81906b' : '#8d926b') : board ? '#e0cdb5' : '#d7cbbc';
-    if (paving) {
-      ctx.beginPath(); ctx.roundRect(x + 6, z + 6, s - 12, s - 12, 6); ctx.fill();
-    } else ctx.fillRect(x, z + 1, board ? 512 : s - 1, s - 1.4);
-    ctx.fillStyle = 'rgba(86,63,48,' + (rand() * .076) + ')';
-    ctx.fillRect(x, z, board ? 512 : s, s);
+  for (let j = 0; j < 5; j++) for (let i = 0; i < 5; i++) {
+    ctx.fillStyle = rand() > .48 ? '#81906b' : '#8d926b';
+    ctx.beginPath(); ctx.roundRect(i * 51.2 + 6, j * 51.2 + 6, 39.2, 39.2, 6); ctx.fill();
   }
-  for (let i = 0; i < 44000; i++) {
+  for (let i = 0; i < 11500; i++) {
     ctx.fillStyle = rand() > .5 ? '#fff2' : '#40352a12';
-    ctx.fillRect(rand() * 512, rand() * 512, board ? 2 + rand() * 15 : 1.5, board ? .45 : 1.5);
+    ctx.fillRect(rand() * 256, rand() * 256, 1.5, 1.5);
   }
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
   map.wrapS = map.wrapT = THREE.RepeatWrapping;
-  map.repeat.setScalar(board ? 1 / 1.8 : paving ? 1 / 1.5 : 1 / 2.4);
+  map.repeat.setScalar(1 / .75);
   map.anisotropy = 8;
-  return shell(0xffffff, { map, bumpMap: map, bumpScale: board ? .007 : .012, roughness: board ? .63 : .79 });
+  return shell(0xffffff, { map, bumpMap: map, bumpScale: .012, roughness: .79 });
 }
 
 function palette() {
   const m = {
     foliage: shell(0xffffff, { vertexColors: true, side: THREE.DoubleSide, roughness: .92 }),
-    spray: oliveSpray(), canal: tileMaterial(),
-    stone: pbr('stone', { sat: .7, color: new THREE.Color(1.12, 1.11, 1.06) }), concrete: pbr('concrete', { sat: .65 }),
+    spray: oliveSpray(), fronds: cycad(), bowl: planter(), back: wovenBack(), canal: tileMaterial(),
+    stone: pbr('stone', { sat: .7, color: new THREE.Color(1.31, 1.28, 1.16) }), concrete: pbr('concrete', { sat: .71, color: new THREE.Color(1.23, 1.21, 1.18) }),
     oak: pbr('oak', { sat: .66 }), roof: pbr('roof'), slab: pbr('slab'), gravel: pbr('gravel'), asphalt: pbr('asphalt', { color: new THREE.Color(3.66, 3.75, 3.84), roughness: .96 }),
-    deck: finish('deck'), tile: finish('tile'), grid: finish('grid'),
-    vinyl: shell(0xcbb9a1), paper: shell(0xf7f5ef), paint: shell(0xeee1cd),
-    locker: shell(0xc3c5c4), trim: shell(0x7a8080, { metalness: .38, roughness: .42 }),
-    steel: shell(0xbabcbc, { metalness: .57, roughness: .36 }), black: shell(0x2f3133),
-    glass: shell(0xa6c6c8, { transparent: true, opacity: .24, userData: { glass: true }, depthWrite: false, roughness: .08, metalness: .3, envMapIntensity: 1.7 }),
+    deck: finish('deck', 0xdbc4a5), tile: finish('tile', 0xdccdb9), grid: grassPavers(),
+    vinyl: finish('vinyl', 0xd2bfa6), paper: finish('plaster', 0xf7f5ef), paint: finish('plaster', 0xeee1cd),
+    locker: shell(0xc3c5c4), trim: finish('metal', 0x848887, .39),
+    steel: finish('metal', 0xc1c5c4, .58), black: shell(0x2f3133),
+    glass: shell(0x799ea5, { transparent: true, opacity: .27, userData: { glass: true }, depthWrite: false, roughness: .08, metalness: .3, envMapIntensity: 1.7 }),
     edge: shell(0x69918e, { roughness: .23 }), porcelain: shell(0xfbf9f5, { roughness: .23 }),
-    cushion: shell(0xd7c9b3), linen: shell(0xb7ab9c), rug: shell(0xc4b59e),
-    wood: shell(0xc6a174), leaf: shell(0x627353),
+    cushion: finish('canvas', 0xe0ceb2), linen: finish('canvas', 0xbaad99), rug: finish('rug', 0xb3a18b),
+    wood: finish('ash', 0xc6a174), leaf: shell(0x627353),
     navy: shell(0x374a57), clay: shell(0xb16547), green: shell(0x497967)
   };
   // Cast plaster, card, frosted glass and foliage in the scale model.
@@ -135,8 +128,8 @@ function palette() {
       float facing = abs(inverseTransformDirection(normal, viewMatrix).x);
       float visible = smoothstep(.65, .93, facing) * smoothstep(.0, .24, ray.x) * edge * (1.0 - maquette);
       vec3 courts = texture2D(uCourtView, at).rgb;
-      outgoingLight = mix(outgoingLight, courts * vec3(.76, .9, .96), .74 * visible);
-      diffuseColor.a = mix(diffuseColor.a + .12 * visible, .82, grazing);
+      outgoingLight = mix(outgoingLight, courts * vec3(.71, .81, .88), .94 * visible);
+      diffuseColor.a = mix(diffuseColor.a + .21 * visible, .82, grazing);
       #include <opaque_fragment>`);
   };
   return m;
@@ -189,6 +182,10 @@ function walls(g, heads, m, level) {
         box(part, upper ? m.paper : m.paint, mid, y, 0, w, h, t);
         if (skin) box(part, face, mid, y, outside * (t / 2 + .014), w, h, .03);
       };
+      if (upper && skin) {
+        // Return the concrete around the edge of the upper floor slab.
+        box(seg, m.concrete, mid, -.16, outside * (t / 2 + .011), w, .16, .03);
+      }
       if (!k) {
         solid(seg, 0, 1.02); solid(cap, 1.02, height - 1.02);
         continue;
@@ -215,6 +212,17 @@ function walls(g, heads, m, level) {
         box(ledge, m.trim, mid, sill - .061, outside * .202, w + .068, .017, .021);
       }
       if (sill > 0) box(sill > 1.02 ? cap : seg, m.trim, mid, sill, 0, w, .048, .14);
+      if (outer && glazed && !sill) {
+        box(seg, m.trim, mid, .009, 0, w, .055, .094);
+        box(seg, m.steel, mid, .003, outside * .077, w, .009, .065);
+        if (k !== 'win') {
+          box(seg, m.trim, mid, .815, 0, w, .062, .066);
+          for (const x of [l + .066, r - .066]) {
+            box(seg, m.steel, x, .056, outside * .026, .012, .96, .018);
+            box(cap, m.steel, x, 1.02, outside * .026, .012, 1.22, .018);
+          }
+        }
+      }
       if (outer && glazed && k !== 'win') {
         for (const side of [-1, 1]) {
           const x = mid + side * Math.min(w * .28, .105);
@@ -277,11 +285,21 @@ function label(g, x, y, z, w, h, text, angle = 0, ink = '#333433') {
   add(g, new THREE.PlaneGeometry(w, h), shell(0xffffff, { map, alphaTest: .32 }), x, y, z, angle);
 }
 
-function pot(g, m, x, z, s = 1, y = 0) {
+function planter() {
+  const section = [[.13, .003], [.18, .008], [.218, .033], [.267, .11], [.296, .229],
+    [.303, .341], [.29, .45], [.281, .474], [.274, .48], [.252, .48], [.246, .47], [.255, .415]];
+  return new THREE.LatheGeometry(section.map(p => new THREE.Vector2(...p)), 24);
+}
+
+function pot(g, m, x, z, s = 1, y = 0, low = false) {
   const p = group(g, x, y, z); p.scale.setScalar(s);
-  disc(p, m.paint, 0, 0, 0, .28, .48, .205, 24);
-  disc(p, m.black, 0, .477, 0, .245, .006);
-  line(p, m.wood, [0, .48, 0], [.04, 1, 0], .035);
+  add(p, m.bowl, m.paint);
+  disc(p, m.black, 0, .426, 0, .253, .005);
+  if (low) {
+    add(p, m.fronds, m.foliage, 0, .433, 0, x);
+    return;
+  }
+  line(p, m.wood, [0, .429, 0], [.04, 1, 0], .035);
   for (let j = 0; j < 11; j++) {
     const a = j * 2.4, h = .94 + .055 * j, dx = .26 * Math.cos(a), dz = .26 * Math.sin(a);
     line(p, m.wood, [.02, .73, 0], [dx, h, dz], .012);
@@ -293,6 +311,37 @@ function table(g, m, x, z, w, d, h = .75, mat = m.oak) {
   for (const s of [-1, 1]) for (const t of [-1, 1])
     box(g, m.trim, x + s * (w / 2 - .078), 0, z + t * (d / 2 - .078), .042, h - .05, .042);
 }
+// Bent aluminium hoop with a continuous lacing around the back and arms.
+// Build once and instance the rope across all the outdoor chairs.
+function rim(t) {
+  return new THREE.Vector3(.252 * Math.sin(t), .716 + .092 * Math.cos(t), -.259 * Math.cos(t));
+}
+function wovenBack() {
+  const xyz = [], uv = [], index = [];
+  for (let i = -13; i <= 13; i++) {
+    const t = i * .154, top = rim(t);
+    const bottom = new THREE.Vector3(top.x * .915, .437, top.z * .821);
+    // Zigzag lacing follows the arched profile of the chair.
+    top.x += .014 * Math.cos(t) * (i % 2 ? -1 : 1);
+    top.z += .014 * Math.sin(t) * (i % 2 ? -1 : 1);
+    const start = xyz.length / 3;
+    for (const p of [bottom, top]) for (let j = 0; j < 5; j++) {
+      const a = j * PI * .4;
+      xyz.push(p.x + .009 * Math.sin(a), p.y, p.z + .009 * Math.cos(a));
+      uv.push(.012 * j, p.y);
+      if (p === top) {
+        const u = start + j, v = start + (j + 1) % 5;
+        index.push(u, v, u + 5, v, v + 5, u + 5);
+      }
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(xyz, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(index);
+  geo.computeVertexNormals();
+  return geo;
+}
 function chair(g, m, x, z, a = 0, outdoor = false) {
   const c = group(g, x, 0, z, a);
   const frame = outdoor ? m.trim : m.wood;
@@ -302,12 +351,10 @@ function chair(g, m, x, z, a = 0, outdoor = false) {
   box(c, outdoor ? m.cushion : m.linen, 0, .44, 0, .465, .075, .47, .035);
   for (const i of [-1, 1]) line(c, frame, [i * .185, .4, -.18], [i * .201, .82, -.234], .016);
   if (outdoor) {
-    for (let j = 0; j <= 10; j++) {
-      const x = (j - 5) * .04;
-      line(c, m.wood, [x, .5, -.204], [x, .79, -.25 + 1.7 * x * x], .011);
-    }
-    line(c, frame, [-.21, .795, -.217], [.21, .795, -.217], .018);
-    for (const i of [-1, 1]) line(c, frame, [i * .19, .76, -.22], [i * .22, .48, .2], .015);
+    add(c, m.back, m.linen);
+    const arc = new THREE.CatmullRomCurve3(Array.from({length: 13}, (_, i) => rim((i - 6) * .34)));
+    add(c, new THREE.TubeGeometry(arc, 16, .0145, 6, false), frame);
+    for (const i of [-1, 1]) line(c, frame, rim(i * 2.04).toArray(), [i * .203, .423, .169], .013);
   } else box(c, m.linen, 0, .545, -.228, .455, .292, .074, .035).rotation.x = -.122;
 }
 function bistro(g, m, x, z, a = 0) {
@@ -645,7 +692,9 @@ function terrace(g, roof, m) {
     line(ramp, m.trim, [x, .878, .02], [x, .878, 4.45], .023);
     for (const z of [.02, 2.211, 4.45]) line(ramp, m.trim, [x, 0, z], [x, .878, z], .02);
   }
-  for (const x of [.463, 5.11]) box(roof, m.stone, x, 0, 14.329, .312, 2.729, .352);
+  for (const x of [.463, 5.11]) box(g, m.stone, x, 0, 14.329, .312, 2.729, .352);
+  box(g, m.trim, 8.9, .002, 13.454, 1.67, .008, .936);
+  for (let j = 0; j < 18; j++) box(g, m.black, 8.9, .009, 13.032 + j * .05, 1.635, .004, .036);
   lounge(g, m, 2.764, 13.477, 2.187);
   table(g, m, 2.764, 14.346, 1.09, .503, .364);
   box(g, m.trim, .94, 0, 13.392, .4, .869, .413, .025);
@@ -655,6 +704,11 @@ function terrace(g, roof, m) {
   box(roof, m.navy, 5.937, 1.227, 13.08, 1.057, .742, .013);
   for (let j = 0; j < 4; j++) {
     box(roof, j === 2 ? m.cushion : m.paper, 5.575 + j * .241, 1.5 - j % 2 * .131, 13.094, .192, .285, .009);
+  }
+  for (let j = 0; j < 4; j++) {
+    const x = 5.575 + j * .241, y = 1.5 - j % 2 * .131;
+    box(roof, j === 1 ? m.clay : m.navy, x, y + .192, 13.099, .154, .071, .003);
+    for (let i = 0; i < 5; i++) box(roof, m.trim, x, y + .031 * (i + 1), 13.099, .143, .008, .003);
   }
   box(roof, m.glass, 5.937, 1.22, 13.111, 1.076, .75, .008);
   box(roof, m.trim, 6.702, 1.196, 13.013, .166, .299, .042, .008);
@@ -683,10 +737,10 @@ function terrace(g, roof, m) {
   lounge(g, m, -4.254, 8.334, 2.418);
   lounge(g, m, -5.734, 9.378, .883, turn);
   table(g, m, -4.209, 9.436, 1.27, .574, .373);
-  for (const [x, z] of [[-5.795, 13.721], [-2.191, 8.302], [-5.91, 8.33]]) pot(g, m, x, z, .927);
+  for (const [x, z] of [[-5.795, 13.721], [-2.191, 8.302], [-5.91, 8.33]]) pot(g, m, x, z, .927, 0, true);
   box(g, m.deck, -9.648, -.26, 11.201, 6.508, .26, 6.599);
   for (const x of [-7.574, -9.647, -11.726]) for (const z of [9.48, 12.768]) bistro(g, m, x, z);
-  for (const z of [8.461, 13.918]) pot(g, m, -12.382, z, .91);
+  for (const z of [8.461, 13.918]) pot(g, m, -12.382, z, .91, 0, true);
 }
 function lane(g, heads, m) {
   slab(g, m.slab, [[.291, 6.5], [3.706, 6.5], [4.2, 5.6], [7.6, 3.55], [10.62, 3.55], [10.62, 5.3], [7.58, 5.3], [4.63, 7.06], [5, 8.54], [.291, 8.54]], 0, .201);
@@ -805,7 +859,10 @@ function roofs(g, up, m) {
   awning.rotation.x = .16;
   box(awning, m.linen, 0, -.031, .57, 3.986, .051, 1.14);
   box(awning, m.trim, 0, -.057, 1.113, 4.016, .042, .055);
+  box(awning, m.trim, 0, -.02, .039, 4.034, .127, .1, .02);
   for (const x of [-1.89, 1.89]) {
+    box(awning, m.steel, x, -.371, -.048, .078, .347, .064);
+    disc(awning, m.trim, x, -.079, 1.042, .041, .051);
     line(awning, m.steel, [x, -.331, -.053], [x, -.055, 1.09], .019);
   }
   for (let i = 0; i < 24; i++) {
@@ -856,7 +913,7 @@ export function buildProject(props, groundAt) {
   shape.holes.push(new THREE.Path(hole.map(([x, z]) => new THREE.Vector2(x, -z))));
   const floor = new THREE.ExtrudeGeometry(shape, { depth: .161, bevelEnabled: false });
   floor.rotateX(-turn);
-  add(upper, floor, m.vinyl, 0, -.161, 0);
+  add(upper, mapUV(floor, 0, -.161, 0), m.vinyl, 0, -.161, 0);
   for (const room of FLOORS.r1.rooms) {
     if (room.id === 'balcon1' || room.id === 'balcon2') slab(upper, m.deck, room.poly, .004, .012);
     if (room.id === 'perso') slab(upper, m.tile, room.poly, .004, .012);

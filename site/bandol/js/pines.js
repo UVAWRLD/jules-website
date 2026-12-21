@@ -41,12 +41,12 @@ async function tuftTexture() {
   g.translate(S / 2, S / 2);
   // a dense rosette: long twigs radiating from the centre, shorter ones layered on top
   for (let pass = 0; pass < 3; pass++) {
-    const n = [26, 22, 16][pass], L = [0.95, 0.72, 0.48][pass];
+    const n = [26, 22, 16][pass], L = [1, 0.67, 0.38][pass];
     for (let i = 0; i < n; i++) {
       const img = rnd() < 0.55 ? a : b;
       const ang = (i / n) * Math.PI * 2 + rnd() * 0.5 + pass;
       const len = (S / 2) * L * (0.75 + rnd() * 0.25);
-      const w = len * (img.width / img.height) * (0.9 + rnd() * 0.3);
+      const w = len * (img.width / img.height) * (0.64 + rnd() * 0.32);
       g.save();
       g.rotate(ang);
       g.drawImage(img, -w / 2, -len, w, len);
@@ -55,12 +55,12 @@ async function tuftTexture() {
   }
   // push the scan's dry tones toward Mediterranean pine green; darker at the base of the tuft
   g.globalCompositeOperation = 'source-atop';
-  g.fillStyle = 'rgba(92,132,52,0.38)';
+  g.fillStyle = 'rgba(57,109,62,0.35)';
   g.fillRect(-S / 2, -S / 2, S, S);
   const rg = g.createRadialGradient(0, 0, 0, 0, 0, S / 2);
   rg.addColorStop(0, 'rgba(10,22,8,0.32)');
   rg.addColorStop(0.55, 'rgba(10,22,8,0.12)');
-  rg.addColorStop(1, 'rgba(190,215,120,0.22)');
+  rg.addColorStop(1, 'rgba(156,179,118,0.14)');
   g.fillStyle = rg;
   g.fillRect(-S / 2, -S / 2, S, S);
   const t = new THREE.CanvasTexture(cv);
@@ -128,6 +128,7 @@ function card(out, p, n, size, centre, ao) {
   _v.copy(n).cross(_u).normalize();
   _u.applyAxisAngle(n, rnd() * Math.PI * 2);
   _v.copy(n).cross(_u).normalize();
+  const hue = Math.sin(p.z * 153 + p.x * 74);
   const h = size / 2, base = out.pos.length / 3;
   const corners = [[-1, -1, 0, 0], [1, -1, 1, 0], [1, 1, 1, 1], [-1, 1, 0, 1]];
   for (const [a, b, uu, vv] of corners) {
@@ -136,9 +137,18 @@ function card(out, p, n, size, centre, ao) {
     _w.copy(_q).sub(centre).normalize().lerp(n, 0.35).add(new THREE.Vector3(0, 0.25, 0)).normalize();
     out.nor.push(_w.x, _w.y, _w.z);
     out.uv.push(uu, vv);
-    out.col.push(ao, ao, ao);
+    const rim = ao * (.91 + b * .21);
+    out.col.push(rim * (.93 + hue * .11), rim, rim * (1.08 - hue * .15));
   }
-  out.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  // Fold each spray over a raised centre. Straight, horizontal cards
+  // otherwise read as shelves from the height of the pergola.
+  _q.copy(p).addScaledVector(n, .38 * h);
+  out.pos.push(_q.x, _q.y, _q.z);
+  out.uv.push(.5, .5);
+  _w.copy(p).sub(centre).normalize().lerp(n, .19).normalize();
+  out.nor.push(_w.x, _w.y, _w.z);
+  out.col.push(.85 * ao, ao, .98 * ao);
+  for (let i = 0; i < 4; i++) out.idx.push(base + i, base + (i + 1) % 4, base + 4);
 }
 
 // Proportions from the reference photo (unit height): a slender, slightly curved bare trunk
@@ -167,7 +177,7 @@ function pineVariant() {
   }
 
   // dark core so the crown reads as dense, with sky only at the ragged rim
-  const core = lens(cx, yb + th * 0.3, cz, R * 0.7, th * 0.5, 0.92 + rnd() * 0.1);
+  const core = lens(cx, yb + th * 0.3, cz, R * 0.62, th * 0.6, 0.92 + rnd() * 0.1);
 
   // needle cards: clumps over a lens (flat underside, gentle dome), drooping a little at the rim
   const out = { pos: [], nor: [], uv: [], col: [], idx: [] };
@@ -179,19 +189,20 @@ function pineVariant() {
     const a = rnd() * Math.PI * 2, d = Math.pow(rnd(), 0.42) * R * 1.02;
     const u = d / R, dome = Math.sqrt(Math.max(0, 1 - u * u));
     const r = 0.055 + rnd() * 0.04;
-    const tuft = .048 * Math.sin(a * 4 + viPhase) * u + .024 * Math.cos(a * 7 - viPhase);
+    const tuft = .063 * Math.sin(a * 4 + viPhase) * u + .024 * Math.cos(a * 7 - viPhase);
     const yTop = yb + tuft + dome * th * (0.75 + rnd() * 0.35) - (u > 0.85 ? rnd() * 0.04 : 0);
     // a top card, plus a tilted card or two hanging below it to fill the side silhouette
     const layers = u > 0.6 ? 3 : 2;
     for (let L = 0; L < layers; L++) {
       const y = yTop - L * th * (0.28 + rnd() * 0.12);
-      p.set(cx + Math.cos(a) * d, y, cz + Math.sin(a) * d);
-      const tilt = L === 0 ? rnd() * 0.45 : 0.5 + rnd() * 0.6;
+      const az = a + L * .119, reach = d * (1 + .09 * Math.sin(i + 3 * L));
+      p.set(cx + Math.cos(az) * reach, y, cz + Math.sin(az) * reach);
+      const tilt = L === 0 ? .33 + rnd() * .88 : .71 + rnd() * .98;
       const yaw = a + (rnd() - 0.5) * 0.8;
       nn.set(Math.sin(tilt) * Math.cos(yaw), Math.cos(tilt), Math.sin(tilt) * Math.sin(yaw)).normalize();
       const height01 = THREE.MathUtils.clamp((y - yb) / th, 0, 1);
       const ao = (0.58 + 0.42 * height01) * (0.82 + 0.18 * u) * (0.9 + rnd() * 0.2);
-      card(out, p, nn, r * (2.5 + rnd() * 0.8) * (L ? 0.85 : 1), centre, Math.min(1.1, ao));
+      card(out, p, nn, r * (2.12 + rnd() * 1.18) * (L ? .91 : 1), centre, Math.min(1.1, ao));
     }
   }
   const leaves = new THREE.BufferGeometry();
@@ -258,7 +269,7 @@ export async function buildPines(img, { minX, minZ, W, D, heightAt, avoid = () =
   const tl = new THREE.TextureLoader();
   const bark = tl.load('assets/pine/bark_diff.jpg'), barkN = tl.load('assets/pine/bark_nor.jpg');
   bark.colorSpace = THREE.SRGBColorSpace;
-  [bark, barkN].forEach((t) => { t.wrapS = t.wrapT = THREE.RepeatWrapping; });
+  [bark, barkN].forEach((t) => { t.repeat.set(1.5, 2.6); t.wrapS = t.wrapT = THREE.RepeatWrapping; });
   const tuft = await tuftTexture();
 
   const woodMat = fading(new THREE.MeshStandardMaterial({ map: bark, normalMap: barkN, color: new THREE.Color(1.61, 1.44, 1.28), roughness: 0.95, vertexColors: true }), 'pine-wood');
@@ -266,7 +277,7 @@ export async function buildPines(img, { minX, minZ, W, D, heightAt, avoid = () =
   const coreMat = fading(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }), 'pine-core');
   coreMat.userData.clay = { color: [.418, .456, .379], amt: .95 };
   const leafMat = fading(new THREE.MeshStandardMaterial({
-    map: tuft, vertexColors: true, color: new THREE.Color(1.35, 1.45, 1.15), roughness: 0.8, alphaTest: 0.4,
+    map: tuft, vertexColors: true, color: new THREE.Color(1.09, 1.28, 1.08), roughness: 0.97, alphaTest: 0.36,
     side: THREE.DoubleSide, alphaToCoverage: true,
   }), 'pine-leaf', (sh) => {
     // keep the crown-centred normals on both faces (no back-face flip) so cards shade as a volume
@@ -274,7 +285,7 @@ export async function buildPines(img, { minX, minZ, W, D, heightAt, avoid = () =
       'float faceDirection = gl_FrontFacing ? 1.0 : -1.0;\nvec3 normal = normalize( vNormal );\nvec3 nonPerturbedNormal = normal;');
   });
   leafMat.userData.clay = { color: [.58, .621, .512], amt: .94 };
-  const leafDepth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: tuft, alphaTest: 0.4, side: THREE.DoubleSide });
+  const leafDepth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: tuft, alphaTest: 0.36, side: THREE.DoubleSide });
 
   const variants = Array.from({ length: 6 }, pineVariant);
   const buckets = variants.map(() => []);

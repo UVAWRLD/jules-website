@@ -24,7 +24,39 @@ const FRAG_DECL = 'varying vec3 vRevealW;\nuniform float uSolid;\nuniform float 
 
 // Sky visibility baked from opaque project geometry. Probe coordinates
 // cover [-10,14] × [0,9] × [-13,27] in club-local metres.
-export const probes = { sky: { value: null }, origin: { value: new THREE.Vector3() }, strength: { value: 1 } };
+export const probes = {
+  lower: { value: null }, upper: { value: null },
+  sky: { value: null }, origin: { value: new THREE.Vector3() }, strength: { value: 1 } };
+// Cycles diffuse irradiance on the two surveyed levels. Keep the local sun
+// and reflection terms for moving foliage, glancing light and small details.
+// Sample only the top face of the finished floor, never the stair risers.
+function floorLight(sh) {
+  sh.uniforms.uLower = probes.lower;
+  sh.uniforms.uUpper = probes.upper;
+  sh.fragmentShader = 'uniform sampler2D uLower, uUpper;\n' + sh.fragmentShader
+    .replace('#include <aomap_fragment>', `#include <aomap_fragment>
+      {
+        vec3 loc = vRevealW - uOrigin;
+        bool upper = loc.y > 3.;
+        vec2 metres = vec2(loc.x + 8., 10. - loc.z);
+        vec2 extent = upper ? vec2(16.) : vec2(20.,32.);
+        vec2 edge = min(metres, extent - metres);
+        vec2 at = metres / extent;
+        vec3 irradiance = upper ? texture2D(uUpper, at, .65).rgb : texture2D(uLower, at, .65).rgb;
+        float top = inverseTransformDirection(nonPerturbedNormal, viewMatrix).y;
+        float coverage = step(.985, top) * step(abs(loc.y - (upper ? 3.36 : .26)), .027)
+                       * smoothstep(.0, .18, min(edge.x, edge.y));
+        // Compensate for the half-power bake. Lift the darkest rooms
+        // without flattening the difference between open doors and walls.
+        vec3 daylight = 1.89 * irradiance + vec3(.135, .124, .114);
+        vec3 bounce = material.diffuseColor * daylight;
+        float blend = coverage * mix(.76, .28, maquette);
+        reflectedLight.indirectDiffuse = mix(reflectedLight.indirectDiffuse, bounce, blend);
+        reflectedLight.directDiffuse *= 1.0 - blend;
+        reflectedLight.directSpecular *= mix(1., smoothstep(.02,.42,irradiance.g), blend);
+      }`);
+}
+
 function lightField(sh) {
   Object.assign(sh.uniforms, { uProbe: probes.sky, uOrigin: probes.origin, uOcclusion: probes.strength });
   sh.fragmentShader = `uniform highp sampler3D uProbe;
@@ -90,6 +122,7 @@ export function patchSolid(material, survey = true) {
   // only the Existant/Projet section line can affect the finished image.
   const end = survey ? SOLID_END : SECTION;
   const lit = !!(material.isMeshStandardMaterial && material.userData.probes && probes.sky.value);
+  const floor = !!(lit && material.userData.floor && probes.lower.value);
   material.onBeforeCompile = (sh, r) => {
     prev?.call(material, sh, r);
     inject(sh, survey ? SOLID_FRAG : '', end, clay);
@@ -101,8 +134,9 @@ export function patchSolid(material, survey = true) {
         #include <lights_physical_fragment>`);
     }
     if (lit) lightField(sh);
+    if (floor) floorLight(sh);
   };
-  material.customProgramCacheKey = () => 'reveal3|' + survey + '|' + prevKey + '|' + lit + '|' + clay;
+  material.customProgramCacheKey = () => 'reveal3|' + survey + '|' + prevKey + '|' + lit + '|' + floor + '|' + clay;
   material.needsUpdate = true;
 }
 

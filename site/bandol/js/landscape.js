@@ -33,6 +33,28 @@ function foliage() {
   return { blade, geometry };
 }
 
+// The two low planters at the front of the side terrace carry a cycad
+// rosette. Pair narrow leaflets along each arched frond.
+export function cycad() {
+  const { blade, geometry } = foliage(), rand = random(3672);
+  const colour = new THREE.Color();
+  for (let i = 0; i < 19; ++i) {
+    const theta = i * 2.4;
+    const length = .24 + i * .019, height = .64 - i * .038;
+    for (let j = 0; j < 16; ++j) {
+      const t = j / 16, x = length * t, y = height * t + .94 * t * (1 - t);
+      colour.setHex(i < 6 ? 0x8caa44 : 0x57772b).multiplyScalar(.63 + .34 * rand() + t * .33);
+      blade(x * cos(theta), y, x * sin(theta), theta, length / 16, (height + .94 * (.93 - 2 * t)) / 16, .01, 0, colour);
+      if (j < 2) continue;
+      for (const sign of [-1, 1]) {
+        blade(x * cos(theta), y, x * sin(theta), theta + sign * (.99 - .33 * t),
+          .067 + .14 * sin(t * 3.1), .086 - .144 * t, .019, .026, colour);
+      }
+    }
+  }
+  return geometry();
+}
+
 export function oliveSpray() {
   const { blade, geometry } = foliage(), rand = random(274);
   const col = new THREE.Color();
@@ -104,11 +126,11 @@ function hedgeSprays(root, roof, masses, add) {
   }
   const hedgeMesh = batch();
   // The climbing plant beside the reception awning in the entrance photo.
-  const ivy = new THREE.Color(0x537132);
-  for (let k = 0; k < 184; k++) {
+  const ivy = new THREE.Color(0x567031);
+  for (let k = 0; k < 322; k++) {
     const t = rand();
-    card(6.21 + rand() * .13, .43 + t * 2.90, -3.17 + (rand() - .5) * (.25 + .95 * t),
-      rand() * 1.7 - .85, rand() * .71, .15 + .083 * rand(), ivy, 1 + rand());
+    card(6.2 + rand() * .28, .32 + t * 3.02, -3.23 + (rand() - .5) * (.38 + .84 * t) + .084 * sin(t * 18),
+      rand() * 1.7 - .85, rand() * .71, .17 + .12 * rand(), ivy, .63 + 1.16 * rand() + .47 * t);
   }
   const ivyMesh = batch();
   const brush = new THREE.MeshStandardMaterial({ map, vertexColors: true, roughness: .9, alphaTest: .43,
@@ -120,7 +142,7 @@ function hedgeSprays(root, roof, masses, add) {
       '#include <normal_fragment_begin>\nnormal *= faceDirection; nonPerturbedNormal = normal;');
   };
   add(root, hedgeMesh, brush).castShadow = false;
-  add(roof, ivyMesh, brush).castShadow = false;
+  add(roof, ivyMesh, brush);
 }
 
 export function landscape(root, groundAt, m, box, line, disc, add, roof) {
