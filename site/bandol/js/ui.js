@@ -287,47 +287,72 @@ export function createUI({ hotspots, onSelect, onOverview, onMode, onClose }) {
     : `<span class="fan-card" style="background-image:url(${thumb(p.img, 'avant')})"><span class="after" style="background-image:url(${thumb(p.img, 'apres')})"></span><span class="seam"></span></span>`).join('');
   $('.pairs-count', pairsBtn).textContent = `${String(PAIRS.length).padStart(2, '0')} vues du site`;
 
-  // The other pairs float around the card at different depths, the nearest large and out of focus.
+  // Every pair, sharp and in order, in a strip under the card: one click to any of them.
+  const strip = $('.g-strip', gal);
+  strip.innerHTML = PAIRS.map((p, i) => `<button class="g-thumb" data-i="${i}" tabindex="-1" aria-label="${p.label}" title="${p.label}"><img src="${thumb(p.img, 'apres')}" alt="" decoding="async" draggable="false"></button>`).join('');
+  const thumbs = [...strip.children];
+  function markThumb(smoothly) {
+    thumbs.forEach((b, i) => { b.toggleAttribute('aria-current', i === gi); b.tabIndex = i === gi ? 0 : -1; });
+    const b = thumbs[gi];
+    strip.scrollTo({ left: b.offsetLeft - (strip.clientWidth - b.offsetWidth) / 2, behavior: smoothly && !reduced ? 'smooth' : 'instant' });
+    stripEnds();
+  }
+  // fade only the side that has more pictures to show
+  function stripEnds() {
+    const max = strip.scrollWidth - strip.clientWidth;
+    strip.style.setProperty('--l', strip.scrollLeft > 2 ? '28px' : '0px');
+    strip.style.setProperty('--r', strip.scrollLeft < max - 2 ? '28px' : '0px');
+  }
+  strip.addEventListener('scroll', stripEnds, { passive: true });
+  strip.addEventListener('wheel', (e) => { // a mouse wheel moves the strip sideways
+    if (Math.abs(e.deltaY) <= Math.abs(e.deltaX) || strip.scrollWidth <= strip.clientWidth) return;
+    e.preventDefault(); strip.scrollLeft += e.deltaY;
+  }, { passive: false });
+  strip.addEventListener('click', (e) => { const b = e.target.closest('.g-thumb'); if (b) bring(+b.dataset.i); });
+
+  // On a wide window six of the pairs also float around the card at different depths, the nearest large and out of focus.
   // Pick one and it comes into the centre while the card that was there drifts out to its place.
   const deck = $('.g-deck', gal);
   deck.innerHTML = PAIRS.map((p, i) => `<button class="g-fly" data-i="${i}" aria-label="${p.label}"><span class="g-bob"><span class="g-blur"><span class="g-mini"><img src="${thumb(p.img, 'apres')}" alt="" decoding="async"></span></span></span></button>`).join('');
   const flies = [...deck.children];
   const slotOf = new Map(); // pair -> slot; the pair in the card has none
   // slot: centre x and y (share of the screen), width (share of the card), turn (deg), blur (px), depth (0 far … 1 near)
-  const SLOTS = {
-    wide: [[0.15, 0.3, 0.3, -9, 2.5, 0.2], [0.21, 0.78, 0.5, 6, 0, 0.55], [0.86, 0.24, 0.22, 10, 3, 0.05], [0.8, 0.76, 0.42, -6, 0, 0.5], [0.03, 0.55, 0.78, 5, 8, 1], [0.98, 0.5, 0.66, -8, 6, 0.9]],
-    tall: [[0.27, 0.2, 0.32, -9, 0.5, 0.45], [0.8, 0.155, 0.17, 8, 2.5, 0.05], [0.17, 0.86, 0.42, 7, 0, 0.6], [0.83, 0.88, 0.2, -6, 2, 0.15], [-0.03, 0.62, 0.62, 4, 8, 1], [1.05, 0.3, 0.52, -7, 6, 0.85]],
-  };
+  const SLOTS = [[0.13, 0.2, 0.3, -9, 0, 0.3], [0.13, 0.74, 0.5, 6, 0, 0.55], [0.87, 0.19, 0.26, 10, 0, 0.2], [0.88, 0.75, 0.44, -6, 0, 0.5], [0.02, 0.46, 0.6, 5, 5, 1], [0.985, 0.45, 0.56, -8, 4, 0.9]];
   function layoutDeck() {
-    const vw = innerWidth, vh = innerHeight, S = vw / vh < 0.9 ? SLOTS.tall : SLOTS.wide;
-    const cw = gFrame.getBoundingClientRect().width * 0.94 || vw * 0.4;
+    const vw = innerWidth, vh = innerHeight;
+    deck.hidden = vw / vh < 1.25; // no room beside the card: the strip has them all
+    const cw = (vh - 240) * 0.7; // an upright card, whatever is in the middle now
     flies.forEach((f, i) => {
       const s = slotOf.get(i);
-      f.classList.toggle('home', s === undefined);
-      if (s === undefined) return;
-      const [x, y, w, r, b, z] = S[s % S.length], W = cw * w * 0.68, H = (W * 4) / 3;
+      const away = !(s < SLOTS.length); // in the card, or only in the strip
+      f.classList.toggle('home', away);
+      if (away) return;
+      const [x, y, w, r, b, z] = SLOTS[s], W = cw * w * 0.68, H = (W * 4) / 3;
       f.style.cssText = `left:${(x * vw - W / 2).toFixed(1)}px;top:${(y * vh - H / 2).toFixed(1)}px;width:${W.toFixed(1)}px;height:${H.toFixed(1)}px;`
         + `z-index:${z > 0.8 ? 2 : 0};--z:${z};--r:${r}deg;--b:${b}px;--i:${s};--d:${(9.5 - z * 3.5 + ((s * 1.3) % 1.5)).toFixed(1)}s;--ox:${((x - 0.5) * vw * 0.7).toFixed(0)}px;--oy:${((y - 0.5) * vh * 0.7).toFixed(0)}px`;
     });
   }
-  addEventListener('resize', () => { if (galOpen) layoutDeck(); });
+  addEventListener('resize', () => { if (galOpen) { layoutDeck(); markThumb(false); } });
   const EASE = 'cubic-bezier(.22, 1, .36, 1)';
   const fromTo = (a, b, r = 0) => `translate(${(a.x + a.width / 2 - b.x - b.width / 2).toFixed(1)}px, ${(a.y + a.height / 2 - b.y - b.height / 2).toFixed(1)}px) scale(${(a.width / b.width).toFixed(4)}) rotate(${r}deg)`;
   function bring(j) {
     j = (j + PAIRS.length) % PAIRS.length;
     if (!galOpen || j === gi) return;
     const i = gi, f = flies[j], back = flies[i];
-    const from = $('.g-mini', f).getBoundingClientRect(), fr = gFrame.getBoundingClientRect();
+    gFrame.getAnimations().forEach((a) => a.cancel()); // a quick second click: measure the card at rest
+    const floats = (el) => !deck.hidden && !el.classList.contains('home'), afloat = floats(f);
+    const from = (afloat ? $('.g-mini', f) : thumbs[j]).getBoundingClientRect(), fr = gFrame.getBoundingClientRect();
     const card = { x: fr.x + fr.width * 0.03, y: fr.y + fr.height * 0.03, width: fr.width * 0.94, height: fr.height * 0.94 };
-    const slot = slotOf.get(j), r = parseFloat(f.style.getPropertyValue('--r')) || 0, b = parseFloat(f.style.getPropertyValue('--b')) || 0;
+    const slot = slotOf.get(j), r = afloat && parseFloat(f.style.getPropertyValue('--r')) || 0, b = afloat && parseFloat(f.style.getPropertyValue('--b')) || 0;
     slotOf.delete(j); slotOf.set(i, slot);
     layoutDeck();
     showPair(j, true);
     if (reduced) return;
-    // the picked card flies in from where it floated...
+    // the picked card flies in from where it floated, or from the strip...
     gFrame.animate([{ transform: fromTo(from, card, r) }, { transform: 'none' }], { duration: 780, easing: EASE });
     gCard.animate([{ filter: `blur(${b}px)` }, { filter: 'blur(0px)' }], { duration: 500, easing: EASE });
     // ...and the one that was in the card goes out to the spot it left
+    if (!floats(back)) return;
     const to = back.getBoundingClientRect();
     back.animate([{ transform: fromTo(card, to), opacity: 1 }, { transform: 'none', opacity: 1 }], { duration: 860, easing: EASE });
     $('.g-blur', back).animate([{ filter: 'blur(0px)' }, { filter: `blur(${b}px)` }], { duration: 860, easing: EASE });
@@ -402,6 +427,7 @@ export function createUI({ hotspots, onSelect, onOverview, onMode, onClose }) {
     const p = PAIRS[gi], h = hotspots[p.k];
     $('.g-index', gal).textContent = `${String(gi + 1).padStart(2, '0')} / ${String(PAIRS.length).padStart(2, '0')}`;
     $('.g-title', gal).innerHTML = `${p.label} <span>· ${h.n} ${h.short}</span>`;
+    markThumb(fromDeck);
     clearTimeout(flipTimer); touched = false;
     // A card brought in from the deck arrives on the project side, as it floated. On opening, the
     // card shows the site as it is, then turns to the project.
@@ -457,7 +483,7 @@ export function createUI({ hotspots, onSelect, onOverview, onMode, onClose }) {
       if (e.key === 'ArrowRight') bring(gi + 1);
       if (e.key === 'ArrowLeft') bring(gi - 1);
       if (e.key === 'Tab') { // keep focus inside the gallery
-        const f = [...gal.querySelectorAll('button, input')].filter((b) => !b.classList.contains('home'));
+        const f = [...gal.querySelectorAll('button, input')].filter((b) => b.tabIndex >= 0 && !b.classList.contains('home') && b.getClientRects().length);
         const at = f.indexOf(document.activeElement);
         if (e.shiftKey ? at <= 0 : at === f.length - 1) { e.preventDefault(); f[e.shiftKey ? f.length - 1 : 0].focus(); }
       }

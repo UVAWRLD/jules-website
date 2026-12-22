@@ -43,7 +43,7 @@
   .to3d:hover { color: var(--ink); }
 
   /* The drawing sheet */
-  .sheet { position: relative; margin: 0 16px 16px; border-radius: 24px; background: var(--sheet); box-shadow: inset 0 0 0 1px var(--hair); overflow: hidden; min-height: 0; }
+  .sheet { position: relative; margin: 0 16px 16px; border-radius: 8px; background: var(--sheet); box-shadow: inset 0 0 0 1px var(--hair); overflow: hidden; min-height: 0; }
   .titleblock { position: absolute; left: 32px; top: 32px; width: 260px; }
   .titleblock h1 { margin: 0; font-family: var(--serif); font-weight: 400; font-size: 32px; line-height: 36px; letter-spacing: 0; }
   .titleblock .lvl { margin: 4px 0 8px; font-size: 16px; line-height: 24px; color: var(--ink-2); }
@@ -652,7 +652,7 @@ function buildFloor(f) {
 function buildExt() {
   const svg = el('svg', { viewBox: '0 0 1040 1332', role: 'group', 'aria-label': 'Plan des abords', preserveAspectRatio: 'xMidYMid meet', 'data-f': 'ext' });
   const defs = el('defs', {}, svg); patterns(defs, 20, 'ext');
-  el('clipPath', { id: 'sitecut' }, defs).append(el('rect', { width: 1040, height: 1332, rx: 16 }));
+  el('clipPath', { id: 'sitecut' }, defs).append(el('rect', { width: 1040, height: 1332, rx: 4 }));
   const G = el('g', { 'clip-path': 'url(#sitecut)' }, svg), TL = el('g', { class: 'tl' });
   el('image', { href: 'abords.jpg', width: 1040, height: 1332, class: 'photo' }, G);
   const fx = el('g', { class: 'fx' }, G);

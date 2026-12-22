@@ -564,7 +564,7 @@ body.ready.panel-open #pairs-btn, body.ready.revealing #pairs-btn, body.ready.ga
 /* --- Gallery ------------------------------------------------------------------------ */
 /* The scene itself is the backdrop: main.js turns it grey and blurs it, more towards the edges. */
 #gallery {
-  position: fixed; inset: 0; z-index: 30; display: grid; place-items: center;
+  position: fixed; inset: 0; z-index: 30; display: grid; grid-template-rows: minmax(0, 1fr); place-items: center;
   opacity: 0; transition: opacity .18s var(--ease-in);
 }
 body.gallery-open :is(#capsule, #pins, #callouts, #changes, #scan, #credits, #intro, .vignette, .chrome) {
@@ -594,7 +594,8 @@ body.clay .g-goto:hover, body.clay .g-close:hover { background: rgb(0 0 0 / .05)
 .g-goto:active, .g-close:active { transform: scale(.95); }
 /* The card: a lenticular print. Tilting it swaps the picture through fine vertical strips. */
 .g-frame { position: relative; height: 100%; aspect-ratio: var(--ratio, 3 / 4); max-width: 100%; perspective: 1500px; touch-action: none; cursor: grab; }
-.g-frame.land { height: auto; width: 100%; max-height: 100%; margin: auto 0; }
+/* as wide as fits once the head, the buttons and the strip have their room: never cut, never past the window */
+.g-frame.land { height: auto; width: min(100%, (100dvh - 240px) * (var(--ratio))); max-height: 100%; margin: auto 0; }
 @media (hover: hover) and (pointer: fine) { .g-frame { cursor: default; } }
 .g-card {
   --t: 0; --s: -.6; --m: 0;
@@ -636,10 +637,24 @@ body.clay .g-goto:hover, body.clay .g-close:hover { background: rgb(0 0 0 / .05)
 }
 .g-prev:hover, .g-next:hover { color: var(--ink); }
 .g-prev:active, .g-next:active { transform: scale(.95); }
-.g-foot:empty { display: none; }
+/* Every view, sharp and in order. It scrolls sideways when the window is too narrow for all of them. */
+.g-strip {
+  --l: 0px; --r: 0px; position: relative; /* the pictures measure from it */
+  display: flex; gap: 4px; min-width: 0; padding: 4px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; pointer-events: auto;
+  -webkit-mask: linear-gradient(90deg, transparent, #000 var(--l) calc(100% - var(--r)), transparent);
+  mask: linear-gradient(90deg, transparent, #000 var(--l) calc(100% - var(--r)), transparent);
+}
+.g-strip::-webkit-scrollbar { display: none; }
+.g-thumb { flex: none; position: relative; width: 44px; height: 58px; padding: 0; border-radius: 8px; overflow: hidden; background: #d9d4cc; cursor: pointer; transition: transform .16s var(--ease-out); }
+.g-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.g-thumb::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px rgb(255 255 255 / .28); }
+.g-thumb[aria-current]::after { box-shadow: inset 0 0 0 2px var(--signal), inset 0 0 0 3px rgb(255 255 255 / .7); }
+@media (hover: hover) and (pointer: fine) { .g-thumb:not([aria-current]):hover { transform: translateY(-3px); } }
+.g-thumb:active { transform: scale(.95); }
 
 /* The deck: the other pairs floating around the card, nearer ones bigger and out of focus. */
 .g-deck { position: absolute; inset: 0; overflow: hidden; }
+.g-deck[hidden] { display: none; }
 .g-fly { position: absolute; padding: 0; border-radius: 12px; cursor: pointer; }
 .g-fly.home { visibility: hidden; pointer-events: none; }
 #gallery.in .g-fly { animation: deck-in 1.1s var(--ease-layout) backwards; animation-delay: calc(140ms + var(--i) * 70ms); }
@@ -680,9 +695,11 @@ body.clay .g-goto:hover, body.clay .g-close:hover { background: rgb(0 0 0 / .05)
   .g-stage { padding: 16px; gap: 12px; }
   .g-head { flex-wrap: wrap; gap: 8px 12px; }
   .g-title { font-size: 22px; line-height: 26px; order: 3; width: 100%; }
-  .g-frame { height: auto; width: 86%; max-height: 100%; align-self: center; }
+  .g-frame { height: auto; width: min(86%, (100dvh - 264px) * (var(--ratio, 3 / 4))); max-height: 100%; align-self: center; }
   .g-card { border-radius: 14px; }
-  .g-prev, .g-next { display: none; }
+  .g-prev, .g-next { display: none; } /* the strip is swiped, and takes the full width */
+  .g-foot { width: calc(100% + 32px); max-width: none; margin: 0 -16px; }
+  .g-strip { flex: 1; padding: 4px 16px; }
 }
 
 @media (max-width: 720px) and (max-height: 730px), (max-height: 540px) {
