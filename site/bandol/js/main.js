@@ -890,6 +890,19 @@ addEventListener('resize', () => setLookUI(lookUI, false));
 
 function endSweep() {
   sweep = 0; reveal.uReal.value = -100; reveal.uClay.value = clayTarget = 0; applyLook(0); setLookUI('real');
+  backToModel();
+}
+// The opening shows the real materials for 25 s, then settles on the white model. Only time spent
+// looking counts, and a click on Réel or Maquette keeps the visitor's choice.
+const REAL_TIME = 25;
+function backToModel() {
+  let seen = 0;
+  const timer = setInterval(() => {
+    if (manualLook || stopped) return clearInterval(timer);
+    if (document.hidden || photo.active || ++seen < REAL_TIME) return;
+    clearInterval(timer);
+    showLook('clay');
+  }, 1000);
 }
 const LOOK = {
   hemi: [new THREE.Color(0xd6e2f0), new THREE.Color(0xffffff)],
@@ -913,8 +926,11 @@ function applyLook(t) {
   document.body.classList.toggle('look-real', t < 0.5);
 }
 function setLook(v) {
-  wake();
   manualLook = true;
+  showLook(v);
+}
+function showLook(v) {
+  wake();
   clayTarget = v === 'clay' ? 1 : 0;
   setLookUI(v);
   if (reduced) { reveal.uClay.value = clayTarget; applyLook(clayTarget); }
@@ -1098,7 +1114,7 @@ const begin = () => requestAnimationFrame(() => {
     intro = performance.now();
     document.body.classList.add('revealing');
     startupSound();
-  }
+  } else backToModel();
   flyTo(OVERVIEW.pos, OVERVIEW.target, survey ? 6400 : 1250);
   tick();
 });
