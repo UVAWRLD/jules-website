@@ -17,6 +17,8 @@ GRABS = TOOLS / "grabs"
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
+    timeout = 30  # let go of a connection a browser opened and never used
+
     def __init__(self, *a, **kw):
         super().__init__(*a, directory=str(ROOT), **kw)
 
@@ -52,7 +54,16 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
 
 port = int(sys.argv[1]) if len(sys.argv) > 1 else 8765
-socketserver.TCPServer.allow_reuse_address = True
-with socketserver.TCPServer(("", port), Handler) as httpd:
+
+
+class Server(socketserver.ThreadingTCPServer):
+    # One thread a request. Answering one at a time, a single idle connection (browsers keep spare ones
+    # open) held up every other file, and pages froze part loaded.
+    allow_reuse_address = True
+    daemon_threads = True
+    request_queue_size = 128
+
+
+with Server(("", port), Handler) as httpd:
     print(f"serving {ROOT} on http://localhost:{port}  (POST /_grab?name saves a PNG)")
     httpd.serve_forever()

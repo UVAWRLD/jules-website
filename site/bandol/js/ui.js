@@ -410,7 +410,7 @@ export function createUI({ hotspots, onSelect, onOverview, onMode, onClose }) {
     gFrame.style.setProperty('--ratio', p.ratio);
     gFrame.classList.toggle('land', p.land);
     gBefore.src = thumb(p.img, 'avant'); gAfter.src = thumb(p.img, 'apres');
-    const full = ['avant', 'apres'].map((side) => { const im = new Image(); im.src = `assets/pairs/${p.img}-${side}.${p.ext || 'webp'}`; return im; });
+    const full = ['avant', 'apres'].map((side) => { const im = new Image(); im.src = `assets/pairs/${p.img}-${side}.${p.ext || 'jpg'}`; return im; });
     if (!fromDeck) {
       if (reduced) settle(1);
       else flipTimer = setTimeout(() => { if (!touched) settle(1); }, 900);
@@ -419,7 +419,7 @@ export function createUI({ hotspots, onSelect, onOverview, onMode, onClose }) {
     if (PAIRS[gi] !== p || !galOpen) return;
     gBefore.src = full[0].src; gAfter.src = full[1].src;
     const n = PAIRS[(gi + 1) % PAIRS.length]; // warm the next pair
-    [new Image(), new Image()].forEach((im, j) => (im.src = `assets/pairs/${n.img}-${j ? 'apres' : 'avant'}.${n.ext || 'webp'}`));
+    [new Image(), new Image()].forEach((im, j) => (im.src = `assets/pairs/${n.img}-${j ? 'apres' : 'avant'}.${n.ext || 'jpg'}`));
   }
   function openGallery(i = 0) {
     lastFocus = document.activeElement; galOpen = true;

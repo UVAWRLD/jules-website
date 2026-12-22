@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { finish } from './finishes.js';
 
 // World-scaled box-projected UVs: 1 UV unit = 1 metre (textures carry their own repeat).
 export function worldUV(geo) {
@@ -445,8 +446,8 @@ const SCOOTER_MATS = {};
 function scooterMats(mats) {
   if (!SCOOTER_MATS.chrome) {
     SCOOTER_MATS.chrome = new THREE.MeshStandardMaterial({ color: 0xd9dbdd, metalness: 1, roughness: 0.22 });
-    SCOOTER_MATS.tyre = new THREE.MeshStandardMaterial({ color: 0x1c1b1a, roughness: 0.85 });
-    SCOOTER_MATS.seat = new THREE.MeshStandardMaterial({ color: 0x2a2420, roughness: 0.55 });
+    SCOOTER_MATS.tyre = finish('rubber', 0x1c1b1a);
+    SCOOTER_MATS.seat = finish('coat', 0x2a2420);
     SCOOTER_MATS.lamp = new THREE.MeshStandardMaterial({ color: 0xfff6e0, emissive: 0xfff1d0, emissiveIntensity: 0.4, roughness: 0.1 });
     SCOOTER_MATS.red = new THREE.MeshStandardMaterial({ color: 0xb3221c, emissive: 0x5a0d0a, roughness: 0.3 });
   }

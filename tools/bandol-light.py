@@ -47,12 +47,12 @@ def bake():
     sun.rotation_euler = Vector((-90, 115, -150)).to_track_quat('-Z', 'Y').to_euler()
     sun.data.angle = .042
     for floor, centres in enumerate([
-        [(2.5,10.6), (6.5,10.6), (9.5,10.6), (14,10.6), (6.3,7.3), (9,7),
+        [(1.6,11.4), (3.7,11.4), (2.2,8.7), (6.5,9.7), (6.5,11.6), (8.8,10.6), (12.2,10.2), (14,10.6), (6.3,7.3), (9,7),
          (11.8,1.6), (14.5,1.6), (11.8,5.2), (14,5.2), (12.8,8)],
         [(9.4,10.7), (13.7,10.7), (12,7.3), (12,4.3), (14,1.45), (14.8,6)]
     ]):
         for u, v in centres:
-            lamp = light('AREA', 4.2 if v > 9 else 8, (v - 6.83, u - 8, 2.79 + floor*3.1))
+            lamp = light('AREA', 8.5, (v - 6.83, u - 8, 2.79 + floor*3.1))
             lamp.data.size = 1.28
     window.scene = work
     mat = bpy.data.materials.new('Diffuse receiver')

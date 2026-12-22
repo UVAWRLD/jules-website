@@ -10,28 +10,42 @@
   <meta name="description" content="Projet de rénovation du club house du TC Bandol, au Capelan. Maquette 3D interactive.">
   <link rel="stylesheet" href="css/fonts.css">
   <link rel="icon" type="image/png" href="assets/brand/favicon.png">
-  <link rel="stylesheet" href="css/style.css?v=paysage8">
-  <link rel="preload" href="assets/drone.jpg" as="image" crossorigin>
-  <link rel="preload" href="assets/pine/twig1.png" as="image">
-  <link rel="preload" href="assets/pine/twig2.png" as="image">
+  <link rel="stylesheet" href="css/style.css?v=airN67">
+  <link rel="preload" href="assets/aerial.jpg" as="image" crossorigin>
   <script type="importmap">
     { "imports": {
       "./js/benchmark.js": "./js/benchmark.js?v=paysage8",
+      "./js/cars.js": "./js/cars.js?v=airN67",
+      "./js/sight.js": "./js/sight.js?v=airN67",
+      "./js/net.js": "./js/net.js?v=airN67",
+      "./js/light.js": "./js/light.js?v=airN67",
+      "./js/shots.js": "./js/shots.js?v=airN67",
+      "./js/eye.js": "./js/eye.js?v=airN67",
       "./js/clubhouse.js": "./js/clubhouse.js?v=paper1",
-      "./js/courts.js": "./js/courts.js?v=studio1",
-      "./js/config.js": "./js/config.js?v=route2",
-      "./js/coast.js": "./js/coast.js?v=cycles4",
-      "./js/finishes.js": "./js/finishes.js?v=studio1",
+      "./js/courts.js": "./js/courts.js?v=airN67",
+      "./js/dots.js": "./js/dots.js?v=airN67",
+      "./js/wear.js": "./js/wear.js?v=airN67",
+      "./js/config.js": "./js/config.js?v=airN67",
+      "./js/coast.js": "./js/coast.js?v=airN67",
+      "./js/details.js": "./js/details.js?v=airN67",
+      "./js/edges.js": "./js/edges.js?v=airN67",
+      "./js/finishes.js": "./js/finishes.js?v=airN67",
+      "./js/geo.js": "./js/geo.js?v=airN67",
       "./js/glow.js": "./js/glow.js?v=paysage8",
-      "./js/landscape.js": "./js/landscape.js?v=route2",
-      "./js/materials.js": "./js/materials.js?v=cycles4",
-      "./js/merge.js": "./js/merge.js?v=relief10",
-      "./js/photo.js": "./js/photo.js?v=cycles4",
-      "./js/pines.js": "./js/pines.js?v=cycles4",
+      "./js/landscape.js": "./js/landscape.js?v=airN67",
+      "./js/materials.js": "./js/materials.js?v=airN67",
+      "./js/merge.js": "./js/merge.js?v=airN67",
+      "./js/nature.js": "./js/nature.js?v=airN67",
+      "./js/people.js": "./js/people.js?v=airN67",
+      "./js/photo.js": "./js/photo.js?v=airN67",
+      "./js/pines.js": "./js/pines.js?v=airN67",
       "./js/profiles.js": "./js/profiles.js?v=studio1",
-      "./js/project.js": "./js/project.js?v=paper1",
-      "./js/reveal.js": "./js/reveal.js?v=paper1",
-      "./js/terrain.js": "./js/terrain.js?v=sea2",
+      "./js/plan-data.js": "./js/plan-data.js?v=airN67",
+      "./js/project.js": "./js/project.js?v=airN67",
+      "./js/reveal.js": "./js/reveal.js?v=airN67",
+      "./js/terrain.js": "./js/terrain.js?v=airN67",
+      "./js/trees.js": "./js/trees.js?v=airN67",
+      "./js/tarmac.js": "./js/tarmac.js?v=airN67",
       "./js/textures.js": "./js/textures.js?v=sea2",
       "./js/visibility.js": "./js/visibility.js?v=relief10",
       "three": "https://cdn.jsdelivr.net/npm/three@0.171.0/build/three.module.js",
@@ -51,13 +65,33 @@
     <span class="mono">Chargement du site</span>
     <span class="mono"><span id="loader-pct">00</span>%</span>
     <button id="enter" class="cta" hidden>Entrer</button>
+    <span id="loader-slow" class="mono" hidden>La connexion est lente. <a href="javascript:location.reload()">Recharger</a> · <a href="plan/">Plan technique</a></span>
     <span id="loader-fail" class="mono" hidden>La maquette n’a pas pu s’ouvrir sur cet appareil. <a href="javascript:location.reload()">Recharger</a> · <a href="plan/">Plan technique</a></span>
   </div>
   <script>
     // If anything breaks while the loader is up, say so and offer a way out instead of a frozen percentage.
-    (() => { const fail = (e) => { console.warn(e); setTimeout(() => { if (document.body.classList.contains('loaded')) return; const f = document.getElementById('loader-fail'); if (f) f.hidden = false; document.body.classList.add('load-failed'); }, 6000); };
-      addEventListener('error', (e) => { if (e.target === window || e.error) fail(e.error || e); });
-      addEventListener('unhandledrejection', (e) => fail(e.reason)); })();
+    (() => {
+      const $ = (id) => document.getElementById(id), up = () => !document.body.classList.contains('loaded');
+      const fail = (e) => { console.warn(e); setTimeout(() => { if (!up()) return; $('loader-slow').hidden = true; $('loader-fail').hidden = false; document.body.classList.add('load-failed'); }, 6000); };
+      addEventListener('error', (e) => {
+        // A script that never arrived: the page cannot start without it, so try the whole page once more.
+        if (e.target?.tagName === 'SCRIPT') {
+          let again = false;
+          try { again = !sessionStorage.getItem('bandol-again'); sessionStorage.setItem('bandol-again', 1); } catch {}
+          return again ? setTimeout(() => location.reload(), 800) : fail('script');
+        }
+        if (e.target === window || e.error) fail(e.error || e);
+      }, true);
+      addEventListener('unhandledrejection', (e) => fail(e.reason));
+      // Nothing new for half a minute: the downloads go on, but offer to start over.
+      let last = '', since = Date.now();
+      const watch = setInterval(() => {
+        if (!up()) { clearInterval(watch); try { sessionStorage.removeItem('bandol-again'); } catch {} return; }
+        const now = $('loader-pct').textContent;
+        if (now !== last || document.hidden) { last = now; since = Date.now(); }
+        if (!document.body.classList.contains('load-failed')) $('loader-slow').hidden = Date.now() - since < 30000;
+      }, 1000);
+    })();
   </script>
 
   <header class="chrome">
@@ -191,6 +225,6 @@
     </div>
   </div>
 
-  <script type="module" src="js/main.js?v=sea2"></script>
+  <script type="module" src="js/main.js?v=airN67"></script>
 </body>
 </html>

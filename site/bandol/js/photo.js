@@ -44,6 +44,8 @@ export function createPhotoMode({ renderer, scene, camera, sun, env, isClay, ras
       for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'alphaMap']) n[k] = m[k] || null;
       // Node heights are linear scalar data, not a colour texture.
       if (m.map && m.map === m.bumpMap && m.map.colorSpace === THREE.NoColorSpace) n.map = null;
+      // Scanned finishes only make sense through their own shader: the tracer takes the plain colour.
+      if (m.userData?.real) n.map = n.normalMap = n.roughnessMap = null;
       if (m.normalScale) n.normalScale.copy(m.normalScale);
       Object.assign(n, {
         roughness: m.roughness ?? 0.8, metalness: m.metalness ?? 0, emissiveIntensity: m.emissiveIntensity ?? 1,

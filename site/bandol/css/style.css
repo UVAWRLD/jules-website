@@ -56,9 +56,9 @@ body.loaded #loader > .mono { display: none; }
 #loader > #enter { padding: 7px 16px; color: #1e1c19; background: rgb(30 25 20 / .06); box-shadow: inset 0 0 0 1px rgb(30 25 20 / .14); animation: crest-in .7s var(--ease-layout) both; }
 #loader > #enter:hover { background: rgb(30 25 20 / .1); box-shadow: inset 0 0 0 1px rgb(30 25 20 / .22); }
 #loader > #enter[hidden] { display: none; }
-#loader > #loader-fail { max-width: 300px; text-align: center; line-height: 18px; padding: 8px 12px; border-radius: 12px; }
-#loader > #loader-fail[hidden] { display: none; }
-#loader-fail a { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+#loader > :is(#loader-fail, #loader-slow) { max-width: 300px; text-align: center; line-height: 18px; padding: 8px 12px; border-radius: 12px; }
+#loader > :is(#loader-fail, #loader-slow)[hidden] { display: none; }
+:is(#loader-fail, #loader-slow) a { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
 body.load-failed #loader > .mono:not(#loader-fail) { display: none; }
 body:not(.ready) :is(#changes, #pins, #callouts) { visibility: hidden; } /* nothing placed until the visitor enters */
 #loader { z-index: 40; } /* above the still-invisible intro text, which covers the button on phones */
@@ -133,9 +133,8 @@ body.clay {
   --ink: #1e1c19; --ink-2: #4b463f; --ink-3: #7c766c; --ink-4: #a29b90;
   --hair: rgb(30 25 20 / .1); --glass: rgb(250 248 244 / .74);
 }
-body.clay { background: radial-gradient(120% 90% at 30% 10%, #f4f2ee 0%, #ebe8e2 55%, #dedad3 100%); }
+body.clay { background: radial-gradient(120% 90% at 30% 10%, #f8f7f4 0%, #f2f0ec 55%, #eae7e2 100%); }
 body.clay .vignette { background: radial-gradient(140% 100% at 50% 45%, transparent 60%, rgb(120 110 95 / .16) 100%); }
-body.clay #intro::before { background: radial-gradient(closest-side, rgb(244 242 238 / .88), rgb(244 242 238 / .5) 55%, transparent); }
 body.clay .seg { background: rgb(0 0 0 / .04); }
 body.clay .seg button.active { background: rgb(0 0 0 / .07); }
 body.clay #media .frame { background: #e7e3dc; }
@@ -144,12 +143,14 @@ body.clay .co-dot { box-shadow: 0 0 0 3px rgb(255 255 255 / .5); }
 /* Réel: the photo-real scene is busier, so the pale greys step darker (colour only) */
 body.look-real #intro .lede span, body.look-real #intro .micro, body.look-real .meta, body.look-real .look button { color: var(--ink-2); }
 body.look-real #coords, body.look-real .look button.active { color: var(--ink); }
-body.look-real .meta { text-shadow: 0 0 6px #fff, 0 0 2px #fff; }
-body.look-real .look { background: rgb(248 246 241 / .83); }
-body.look-real #intro::before {
-  background: radial-gradient(ellipse 60% 55% at 38% 52%, #faf7f2f7 12%, #faf7f2df 48%, transparent 84%);
+/* over the photo-real scene the coordinates sit on a soft blur with no edge, never on an outline */
+.meta { position: relative; }
+body.look-real .meta::before {
+  content: ""; position: absolute; z-index: -1; inset: -28px -24px -20px -56px; pointer-events: none; background: rgb(236 238 236 / .34);
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  -webkit-mask: radial-gradient(closest-side, #000 35%, transparent); mask: radial-gradient(closest-side, #000 35%, transparent);
 }
-body.look-real #intro .cta { color: #fff; background: #a73c19; }
+body.look-real .look { background: rgb(248 246 241 / .83); }
 
 /* --- Intro ----------------------------------------------------------------- */
 #intro {
@@ -166,13 +167,23 @@ body.look-real #intro .cta { color: #fff; background: #a73c19; }
   box-shadow: inset 0 0 0 1px rgb(255 120 60 / .55), inset 0 1px 0 rgb(255 255 255 / .45), 0 8px 24px -12px rgb(255 106 43 / .6);
   transition: transform .16s var(--ease-out), background .2s, box-shadow .2s;
 }
-body.clay .cta { color: #9a3510; background: linear-gradient(180deg, rgb(255 150 105 / .3), rgb(255 106 43 / .16)); }
+body.clay .cta, body.look-real .cta { color: #1a0d05; background: linear-gradient(180deg, rgb(255 138 84 / .94), rgb(255 106 43 / .94)); }
+body.clay .cta:hover, body.look-real .cta:hover { background: linear-gradient(180deg, rgb(255 150 100), rgb(255 116 56)); }
 .cta:hover { background: linear-gradient(180deg, rgb(255 140 90 / .44), rgb(255 106 43 / .28)); box-shadow: inset 0 0 0 1px rgb(255 106 43 / .8), inset 0 1px 0 rgb(255 255 255 / .5), 0 10px 28px -12px rgb(255 106 43 / .7); }
 .cta:active { transform: scale(.95); }
-#intro::before {
-  content: ""; position: absolute; inset: -160px -200px -120px -120px; z-index: -1; pointer-events: none;
-  background: radial-gradient(closest-side, rgb(13 12 11 / .82), rgb(13 12 11 / .5) 55%, transparent);
+/* Behind the title the scene goes out of focus, under a light veil. Two blurs, the stronger one
+   tighter, so the focus falls away gradually and no edge shows. */
+#intro::before, #intro::after {
+  content: ""; position: absolute; inset: -190px -260px -150px -160px; z-index: -1; pointer-events: none;
+  -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px);
+  -webkit-mask: radial-gradient(closest-side, #000 48%, rgb(0 0 0 / .74) 62%, rgb(0 0 0 / .3) 80%, transparent);
+  mask: radial-gradient(closest-side, #000 48%, rgb(0 0 0 / .74) 62%, rgb(0 0 0 / .3) 80%, transparent);
 }
+#intro::after {
+  inset: -110px -150px -80px -120px; background: rgb(13 12 11 / .5);
+  -webkit-backdrop-filter: blur(26px) saturate(1.15); backdrop-filter: blur(26px) saturate(1.15);
+}
+body.clay #intro::after, body.look-real #intro::after { background: rgb(250 247 242 / .56); }
 body.explored #intro, body.panel-open #intro { opacity: 0; transform: translateY(16px); pointer-events: none; }
 
 /* --- Pins ------------------------------------------------------------------ */
@@ -380,12 +391,12 @@ body.panel-open #changes button { padding: 6px 8px; justify-content: center; }
   .chrome { top: 16px; left: 16px; right: 16px; }
   .meta { display: none; }
   #intro { left: 16px; bottom: 132px; width: calc(100% - 32px); }
-  #capsule { bottom: 16px; left: 16px; translate: none; width: calc(100% - 32px); }
+  #capsule { bottom: 16px; width: max-content; max-width: calc(100% - 32px); } /* as wide as its labels, centred */
   /* Existant / Projet: its own pill above the bar, on the left */
   #mode { position: absolute; left: 0; bottom: calc(100% + 8px); padding: 4px; background: var(--glass); box-shadow: inset 0 0 0 1px var(--hair);
     backdrop-filter: blur(24px) saturate(1.2); -webkit-backdrop-filter: blur(24px) saturate(1.2); }
   body.clay #mode { background: var(--glass); }
-  .chapters { flex: 1; min-width: 0; justify-content: space-between; }
+  .chapters { min-width: 0; }
   .chapters button { padding: 8px 6px; }
   .chapters button[data-ch="overview"] { padding-left: 12px; }
   #panel { top: auto; left: 8px; right: 8px; bottom: 8px; width: auto; max-height: 62vh; max-height: 62dvh; border-radius: 24px; transform: translateY(24px); padding: 12px 16px 0; gap: 12px; }
@@ -681,15 +692,17 @@ body.clay .g-goto:hover, body.clay .g-close:hover { background: rgb(0 0 0 / .05)
 
 /* --- Phones: compact navigation and pins --- */
 @media (max-width: 720px) {
-  #intro { gap: 12px; bottom: 116px; }
-  #intro h1 { font-size: 34px; }
-  .lede { font-size: 13px; line-height: 20px; }
-  #intro .micro { font-size: 9px; }
+  #intro { gap: 8px; bottom: 116px; }
+  #intro h1 { font-size: 26px; line-height: 1; }
+  .lede { font-size: 12px; line-height: 17px; }
+  #intro .lede { max-width: 270px; }
+  #intro .micro { font-size: 8px; line-height: 12px; }
+  #intro .cta { margin-top: 4px; }
   .cta { padding: 5px 12px; font-size: 12px; line-height: 16px; }
   #capsule { padding: 3px 62px 3px 3px; }
   #mode { padding: 3px; }
   .seg button, .chapters button { font-size: 11px; line-height: 14px; padding: 6px 12px; }
-  .chapters button { padding: 6px 5px; }
+  .chapters button { padding: 6px 8px; }
   .chapters button[data-ch="overview"] { padding-left: 10px; }
   #credits-btn { font-size: 14px; width: 26px; height: 26px; line-height: 26px; right: 3px; } /* centred in the © bubble, which is as tall as the slimmer bar */
   #pairs-btn { top: 64px; height: 40px; padding: 0 12px 0 2px; gap: 6px; border-radius: 20px; }

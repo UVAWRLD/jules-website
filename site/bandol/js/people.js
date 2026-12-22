@@ -1,3 +1,4 @@
+import { sturdy } from './net.js';
 import * as THREE from 'three';
 
 // Architectural scale figures: photographic cut-outs (generated with Figma Weave, keyed and packed
@@ -14,7 +15,7 @@ let atlas = null;
 const all = [];
 
 export async function loadPeople() {
-  const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = 'assets/people/people.png'; });
+  const img = await sturdy('assets/people/people.png', (u) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = u; }));
   // find each figure's columns from the transparent gutters between them
   const cv = document.createElement('canvas');
   cv.width = img.width; cv.height = img.height;
@@ -78,8 +79,8 @@ export function faceCamera(camera) {
   for (const m of all) {
     if (!m.parent || !m.visible) continue;
     m.getWorldPosition(_p);
-    const ry = Math.atan2(camera.position.x - _p.x, camera.position.z - _p.z);
-    const parentRy = m.parent.rotation.y || 0;
-    m.rotation.y = ry - parentRy;
+    let ry = Math.atan2(camera.position.x - _p.x, camera.position.z - _p.z);
+    for (let o = m.parent; o; o = o.parent) ry -= o.rotation.y; // the plan group is turned to the site axes
+    m.rotation.y = ry;
   }
 }

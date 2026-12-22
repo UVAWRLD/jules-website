@@ -2,13 +2,18 @@
 // x points north, z points east. Rotate the whole drawing once at the site origin.
 import * as THREE from 'three';
 import { cushion, profile, turned } from './profiles.js';
-import { finish } from './finishes.js';
+import { finish, grainUV, metric } from './finishes.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { landscape, oliveSpray, cycad } from './landscape.js';
 import { pbr, tileMaterial } from './materials.js';
 import { scooter, channels } from './geo.js';
 import { PLAN_ORIGIN } from './config.js';
 import { FLOORS, RDC_FOOT, R1_FOOT } from './plan-data.js';
+import { figure, FIG } from './people.js';
+import { bank, bed, kerb, soften } from './edges.js';
+import { tarmacAt } from './tarmac.js';
+import { litter } from './wear.js';
+import { rooms as roomDetails, outside, gear } from './details.js';
 
 const PI = Math.PI;
 const FINISH = .26, STOREY = 3.1;
@@ -22,10 +27,12 @@ function mapUV(g, x, y, z) {
     const side = Math.abs(n.getX(i)) > .7, flat = Math.abs(n.getY(i)) > .7;
     uv.setXY(i, side ? p.getZ(i) + z : p.getX(i) + x, flat ? p.getZ(i) + z : p.getY(i) + y);
   }
+  g.userData.metric = true;
   return g;
 }
 
 function add(g, geo, mat, x = 0, y = 0, z = 0, angle = 0) {
+  if (mat.userData.metric) metric(geo); // turned and tubular pieces, in metres
   const mesh = new THREE.Mesh(geo, mat);
   mesh.position.set(x, y, z);
   mesh.rotation.y = angle;
@@ -62,7 +69,8 @@ function box(g, m, x, y, z, w, h, d, round = 0, sculpt = false) {
   const relief = m.masonry && h > .28 && (sculpt || d > .04 && w < 2);
   const geo = relief ? new THREE.BoxGeometry(w, h, d, Math.ceil(w/.055), Math.ceil(h/.049), Math.ceil(d/.055))
     : round ? new RoundedBoxGeometry(w, h, d, 1, round) : new THREE.BoxGeometry(w, h, d);
-  if (m.map) mapUV(geo, x, y + h / 2, z);
+  if (m.userData.grain) grainUV(geo, w, h, d, x * 3.1 + y * 7.7 + z * 5.3);
+  else if (m.map) mapUV(geo, x, y + h / 2, z);
   if (relief) {
     const { position: p, uv, normal } = geo.attributes;
     for (let i = 0; i < p.count; i++) {
@@ -95,10 +103,98 @@ function slab(g, m, points, top, depth) {
   geo.rotateX(-turn);
   return add(g, mapUV(geo, 0, top - depth, 0), m, 0, top - depth);
 }
+// Loose ground: thins out into the soil instead of stopping on a cut edge.
+function loose(g, geo, mat, dust) {
+  const mesh = add(g, geo, soften(mat, dust));
+  mesh.castShadow = false;
+  return mesh;
+}
+function kerbs(g, mat, points, opts) {
+  kerb(points, (geo, x, y, z, yaw, pitch) => {
+    if (mat.map && !mat.userData.metric) mapUV(geo, x, y, z);
+    add(g, geo, mat, x, y, z, yaw).rotation.z = pitch;
+  }, opts);
+}
+const rect = (x0, z0, x1, z1) => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
+// A deck's edge: one board laid round it, a finger proud, and boards down to the ground.
+function skirt(g, m, path, top, base) {
+  for (let i = 1; i < path.length; i++) {
+    const [r, len] = run(g, path[i - 1], path[i]), from = i > 1 ? .12 : 0, h = top - .022 - base, rows = h > .16 ? 2 : 1;
+    box(r, m.nose, (from + len + .02) / 2, top - .021, .05, len + .02 - from, .025, .14, .007);
+    for (let k = 0; k < rows; k++) box(r, m.riser, len / 2, base + k * h / rows, -.011, len + .02, h / rows - (rows > 1 ? .007 : 0), .022, .004);
+  }
+}
 function run(g, a, b, y = 0) {
   const dx = b[0] - a[0], dz = b[1] - a[1];
   return [group(g, a[0], y, a[1], -Math.atan2(dz, dx)), Math.hypot(dx, dz)];
 }
+
+// Convex sheet whose top follows a height function: roof planes and graded paving.
+function sheet(g, m, poly, height, depth) {
+  const xyz = [], uv = [];
+  const put = (p, d) => { xyz.push(p[0], height(...p) - d, p[1]); uv.push(p[0], p[1]); };
+  const area = poly.reduce((a, p, i) => { const q = poly[(i + 1) % poly.length]; return a + p[0] * q[1] - q[0] * p[1]; }, 0);
+  const pts = area > 0 ? [...poly].reverse() : poly;
+  for (let i = 1; i < pts.length - 1; i++) {
+    for (const p of [pts[0], pts[i], pts[i + 1]]) put(p, 0);
+    for (const p of [pts[0], pts[i + 1], pts[i]]) put(p, depth);
+  }
+  pts.forEach((a, i) => {
+    const b = pts[(i + 1) % pts.length];
+    for (const [q, d] of [[a, 0], [a, depth], [b, depth], [a, 0], [b, depth], [b, 0]]) put(q, d);
+  });
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(xyz, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.userData.metric = true;
+  geo.computeVertexNormals();
+  return add(g, geo, m);
+}
+function clip(poly, f) {
+  const out = [];
+  poly.forEach((a, i) => {
+    const b = poly[(i + 1) % poly.length], u = f(...a), v = f(...b);
+    if (u >= 0) out.push(a);
+    if (u * v < 0) { const t = u / (u - v); out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); }
+  });
+  return out;
+}
+// Wall between two plan points with a raking head. off moves it along the wall normal.
+function infill(g, m, a, b, t, y0, top, off = 0) {
+  const [r, len] = run(g, a, b), n = Math.max(2, Math.ceil(len / .3));
+  const shape = new THREE.Shape();
+  shape.moveTo(0, y0); shape.lineTo(len, y0);
+  for (let i = n; i >= 0; i--) {
+    const k = i / n;
+    shape.lineTo(len * k, Math.max(y0 + .004, top(a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k)));
+  }
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: t, bevelEnabled: false });
+  return add(r, mapUV(geo, 0, 0, 0), m, 0, 0, off - t / 2);
+}
+function beam(g, m, a, b, w, h) {
+  const d = b.map((v, i) => v - a[i]), len = Math.hypot(...d);
+  const t = group(g, ...a, -Math.atan2(d[2], d[0]));
+  t.rotation.order = 'YZX';
+  t.rotation.z = Math.asin(d[1] / len);
+  return box(t, m, len / 2, -h, 0, len, h, w, .012);
+}
+// Black bar fencing, on its own posts.
+function bars(g, m, a, b, y, h, pitch = .115) {
+  const [f, len] = run(g, a, b, y);
+  for (const v of [.08, h - .05]) box(f, m.black, len / 2, v, 0, len, .035, .035);
+  for (let i = 0, n = Math.ceil(len / 1.9); i <= n; i++) box(f, m.black, len * i / n, 0, 0, .055, h + .03, .055);
+  for (let i = 1, n = Math.round(len / pitch); i < n; i++) box(f, m.black, len * i / n, .1, 0, .014, h - .14, .014);
+}
+function louvre(g, m, x, y, z, w = 1.02, h = .56) {
+  box(g, m.trim, x, y, z, w, h, .34);
+  for (let j = 0; j < 7; j++) box(g, m.steel, x, y + .045 + j * (h - .09) / 7, z + .185, w - .07, .026, .09).rotation.x = .42;
+}
+
+// The lounge and both porches share one low roof: two equal slopes meeting
+// on a hip that runs from the chimney down to the south-east corner.
+const ROOF = [[-2.07, 8.35], [3.78, 4.96], [4.66, 6.52], [5.24, 8.43], [5.24, 15.13], [-2.07, 15.13]];
+const roofY = (x, z) => 2.66 + .22 * Math.min(15.13 - z, x + 2.07);
+const soffit = (x, z) => roofY(x, z) - .165;
 
 function grassPavers() {
   const canvas = document.createElement('canvas');
@@ -136,21 +232,30 @@ function palette() {
     pedestal: turned([[0,0],[.218,0],[.235,.009],[.23,.024],[.079,.039],[.042,.065],
       [.034,.112],[.034,.65],[.059,.683],[.127,.702],[.127,.712],[0,.712]], 20),
     spray: oliveSpray(), fronds: cycad(), bowl: planter(), back: wovenBack(), canal: tileMaterial(),
-    stone: pbr('stone', { sat: .7, color: new THREE.Color(1.31, 1.28, 1.16) }), concrete: pbr('concrete', { sat: .71, color: new THREE.Color(1.23, 1.21, 1.18) }),
-    oak: pbr('oak', { sat: .66 }), roof: pbr('roof'), slab: pbr('slab'), path: pbr('slab', { color: 0xe9c4ae }), gravel: pbr('gravel'), asphalt: pbr('asphalt', { color: new THREE.Color(3.66, 3.75, 3.84), roughness: .96 }),
+    stone: pbr('stone', { color: new THREE.Color(1.74, 1.68, 1.5) }), concrete: pbr('concrete', { color: new THREE.Color(1.6, 1.46, 1.29) }),
+    oak: finish('ash', 0xccb298), roof: pbr('roof'), gravel: pbr('gravel'), asphalt: pbr('asphalt', { color: new THREE.Color(1.16, 1.14, 1.13), roughness: 1 }),
     deck: finish('deck', 0xdbc4a5), tile: finish('tile', 0xdccdb9), grid: grassPavers(),
-    vinyl: finish('vinyl', 0xd2bfa6), paper: finish('plaster', 0xf7f5ef), paint: finish('plaster', 0xeee1cd),
+    floor: finish('floor', 0xaba8a4), terra: finish('terra', 0xc09580),
+    timber: finish('ash', 0x8f5232), fascia: finish('ash', 0x4b382c), beam: finish('concrete', 0x747b82),
+    rubble: pbr('stone', { sat: 1, color: new THREE.Color(1.12, .97, .8) }), membrane: finish('rubber', 0x96958f),
+    boucle: finish('canvas', 0xc6bdae), worktop: finish('stoneware', 0x8b8a87), blue: finish('coat', 0x2b62a8),
+    lit: shell(0xdfe3e0, { emissive: 0xfff2dc, emissiveIntensity: .22 }),
+    lime: finish('coat', 0xb9d532), glow: shell(0xffffff, { emissive: 0xfff2dc, emissiveIntensity: 1.5 }),
+    vinyl: finish('vinyl', 0xd2bfa6), paper: finish('plaster', 0xf7f5ef), paint: finish('plaster', 0xeee1cd), render: finish('render', 0xeee1cd),
     locker: finish('metal', 0xc3c5c4, .14), trim: finish('metal', 0x848887, .39),
-    steel: finish('metal', 0xc1c5c4, .58), black: shell(0x2f3133),
+    steel: finish('metal', 0xc1c5c4, .58), black: finish('coat', 0x2f3133),
     glass: shell(0x799ea5, { transparent: true, opacity: .17, userData: { glass: true }, depthWrite: false, roughness: .052, metalness: 0, envMapIntensity: 1.15 }),
+    alu: finish('metal', 0xbcbfbe, .25),
     edge: shell(0x69918e, { roughness: .23 }), porcelain: shell(0xfbf9f5, { roughness: .23 }),
-    cushion: finish('canvas', 0xe0ceb2), linen: finish('canvas', 0xbaad99), rug: finish('rug', 0xb3a18b),
-    wood: finish('ash', 0xc6a174), leaf: shell(0x627353),
-    navy: shell(0x374a57), clay: shell(0xb16547), green: shell(0x497967)
+    cushion: finish('canvas', 0xe0ceb2), linen: finish('canvas', 0xbaad99), batten: finish('ash', 0xd8bd95), batten2: finish('ash', 0xc6a67c), path2: finish('concrete', 0xbdb2a1), sand: pbr('gravel', { color: 0xe7d3b1 }), rug: finish('rug', 0xb3a18b),
+    wood: finish('ash', 0xcfae84), nose: finish('ash', 0xd6bf9f), riser: finish('ash', 0xb99f7e), leaf: shell(0x627353),
+    navy: finish('coat', 0x374a57), clay: finish('coat', 0xb16547), green: finish('coat', 0x497967),
+    cloth: { navy: finish('terry', 0x374a57), lime: finish('terry', 0xb9d532), white: finish('terry', 0xf4f1ea), clay: finish('terry', 0xb16547), linen: finish('terry', 0xbaad99) }
   };
-  m.stone.masonry = masonryField(m.stone.aoMap);
+  m.canal.color.setRGB(1.0, 1.1, 1.16);
+  m.stone.masonry = m.rubble.masonry = masonryField(m.stone.aoMap);
   // Cast plaster, card, frosted glass and foliage in the scale model.
-  for (const key of ['asphalt', 'gravel', 'grid', 'path']) m[key].userData.clay = { color: [.492, .475, .433] };
+  for (const key of ['asphalt', 'gravel', 'grid']) m[key].userData.clay = { color: [.492, .475, .433] };
   for (const key of ['roof', 'canal']) m[key].userData.clay = { color: [.75, .665, .565] };
   for (const key of ['leaf', 'foliage']) m[key].userData.clay = { color: [.47, .526, .411] };
   m.trim.userData.clay = { color: [.45, .444, .436] };
@@ -176,8 +281,12 @@ function palette() {
       float facing = abs(inverseTransformDirection(normal, viewMatrix).x);
       float visible = smoothstep(.65, .93, facing) * smoothstep(.0, .24, ray.x) * edge * (1.0 - maquette);
       vec3 courts = texture2D(uCourtView, at).rgb;
-      outgoingLight = mix(outgoingLight, courts * vec3(.71, .81, .88), .94 * visible);
-      diffuseColor.a = mix(diffuseColor.a + .115 * visible, .88, grazing);
+      vec3 paper = mix(outgoingLight, courts * vec3(.71, .81, .88), .94 * visible);
+      // A clear sheet: nothing of its own, only what it mirrors, more of it at a glancing angle.
+      vec3 mirrored = mix(getIBLRadiance(normalize(vViewPosition), normal, .03), courts, visible);
+      float sheen = .075 + .925 * pow(1.0 - clamp(abs(dot(normal, normalize(vViewPosition))), 0., 1.), 5.0);
+      outgoingLight = mix(mirrored, paper, maquette);
+      diffuseColor.a = mix(sheen, mix(diffuseColor.a + .115 * visible, .88, grazing), maquette);
       #include <opaque_fragment>`);
   };
   return m;
@@ -208,27 +317,30 @@ function walls(g, heads, m, level) {
     const on = ([u, v]) => Math.abs((u - x) * dz - (v - z) * dx) < .001;
     const lo = uv => Math.max(0, Math.min(len, project(uv)));
     const cuts = data.openings.filter(o => o.k !== 'shut' && on(o.a) && on(o.b))
-      .map(o => ({ type: o.k, from: Math.min(lo(o.a), lo(o.b)), to: Math.max(lo(o.a), lo(o.b)) }))
+      .map(o => ({ type: o.k, arch: o.arch, from: Math.min(lo(o.a), lo(o.b)), to: Math.max(lo(o.a), lo(o.b)) }))
       .filter(o => o.to - o.from > .001);
     // The first bay is drawn as one glazed opening. The entrance photo
     // shows a narrow hinged leaf on its left and two fixed lights.
     if (!upper && z === 12.83 && z1 === z)
       cuts.push({ type: 'door', from: lo([2.2, z]), to: lo([1.2, z]) });
+    const rear = !upper && x === 0 && z === 7.76, wing = upper && x === 10.62 && z === 2.04;
     const sharedWall = !upper && x === 10.62 && z === 0 && x1 === 10.62 && z1 === 8.54;
     const stops = [...new Set([0, len, ...cuts.flatMap(o => [o.from, o.to])])];
-    if (sharedWall) stops.push(5.3); // the rest of this elevation backs onto the accessible WC
+    if (wing) stops.push(1.86);
+    if (sharedWall) stops.push(5.05); // the rest of this elevation backs onto the accessible WC
     stops.sort((a, b) => a - b);
     // Exposed masonry is an outer skin only. White plaster returns inside the rooms.
     const exterior = t === .25 && !sharedWall;
-    const face = upper ? m.concrete : m.stone;
     for (let i = 1; i < stops.length; i++) {
       const l = stops[i - 1], r = stops[i], mid = (l + r) / 2, w = r - l;
       const matches = cuts.filter(o => mid > o.from && mid < o.to);
-      const k = (matches.find(o => o.type !== 'win') || matches[0])?.type;
+      const hit = matches.find(o => o.type !== 'win') || matches[0], k = hit?.type;
       const u = x + dx * mid, v = z + dz * mid;
       const wet = !upper && u >= 10.6 && v < 7.6;
-      const outer = exterior || (sharedWall && v < 5.3);
-      const skin = outer && !(upper && (v === 8.54 && u < 10.62 || u === 10.62 && v > 2.04));
+      const outer = exterior || (sharedWall && v < 5.05);
+      const skin = outer && !(upper && (v === 8.54 && u < 10.62 || u === 10.62 && v > 3.9));
+      // Limestone piers with pale board-marked panels, as on the photographs.
+      const face = wing ? m.stone : upper || rear && k || !upper && x === 0 && x1 === 0 ? m.concrete : m.stone;
       // The floor polygon runs clockwise. Choose the outward normal by point-in-polygon.
       const outside = contains(upper ? R1_FOOT : RDC_FOOT, u - dz * .08, v + dx * .08) ? -1 : 1;
       const solid = (part, y, h) => {
@@ -245,19 +357,28 @@ function walls(g, heads, m, level) {
         continue;
       }
       const sliding = upper && (x === 7.02 || x === 11.97);
-      const sill = k !== 'win' || sliding || (!upper && v > 12.7 && u < 11) ? 0 : wet ? 1.25 : .87;
-      const top = 2.29;
+      const sill = k !== 'win' || sliding || (!upper && v > 12.7) ? 0 : wet ? 1.25 : hit.arch ? 1.15 : rear ? 1 : .87;
+      const top = hit.arch ? 2.42 : k === 'open' && !upper && v === 8.54 ? 2.06 : 2.29;
       solid(seg, 0, Math.min(sill, 1.02));
       if (sill > 1.02) solid(cap, 1.02, sill - 1.02);
       solid(cap, top, height - top);
       if (k === 'open') continue;
+      if (hit.arch) {
+        // Segmental head over the kitchen window.
+        const s = new THREE.Shape();
+        s.moveTo(l, top); s.lineTo(l, top - .34);
+        for (let j = 0; j <= 18; j++) s.lineTo(l + w * j / 18, top - .34 + .33 * Math.sin(PI * j / 18) ** .8);
+        s.lineTo(r, top); s.lineTo(l, top);
+        for (const [mat, depth, at] of [[m.paint, t, -t / 2], [m.stone, .03, outside * (t / 2 + .014) - .015]])
+          add(cap, mapUV(new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: false }), 0, 0, 0), mat, 0, 0, at);
+      }
       const glazed = k === 'win' || sliding || k === 'door2' && outer || outer && v === 12.83 || upper && outer && v < 9 && u < 11;
       const frame = (part, y, h) => {
         if (h <= 0) return;
         const count = glazed ? Math.ceil(w / 1.34) : k === 'door2' ? 2 : 1;
         for (let j = 0; j <= count; j++) {
           const jamb = l + .022 + j * (w - .044) / count;
-          box(part, m.trim, jamb, y, 0, .044, h, .09);
+          box(part, m.alu, jamb, y, 0, .044, h, .09);
           if (glazed && outer) {
             box(part, m.black, jamb, y, 0, .057, h, .042);
             box(part, m.steel, jamb, y, outside*.045, .031, h, .006);
@@ -266,18 +387,18 @@ function walls(g, heads, m, level) {
         box(part, glazed ? m.glass : m.locker, mid, y, 0, w - .05, h, .033);
       };
       frame(seg, sill, 1.02 - sill); frame(cap, Math.max(1.02, sill), top - Math.max(1.02, sill));
-      box(cap, m.trim, mid, top - .052, 0, w, .052, .09);
+      box(cap, m.alu, mid, top - .052, 0, w, .052, .09);
       if (outer && sill > 0) {
         const ledge = sill > 1.02 ? cap : seg;
         box(ledge, m.concrete, mid, sill - .064, outside * .137, w + .092, .063, .152, .008);
-        box(ledge, m.trim, mid, sill - .061, outside * .202, w + .068, .017, .021);
+        box(ledge, m.alu, mid, sill - .061, outside * .202, w + .068, .017, .021);
       }
-      if (sill > 0) box(sill > 1.02 ? cap : seg, m.trim, mid, sill, 0, w, .048, .14);
+      if (sill > 0) box(sill > 1.02 ? cap : seg, m.alu, mid, sill, 0, w, .048, .14);
       if (outer && glazed && !sill) {
-        box(seg, m.trim, mid, .009, 0, w, .055, .094);
+        box(seg, m.alu, mid, .009, 0, w, .055, .094);
         box(seg, m.steel, mid, .003, outside * .077, w, .009, .065);
         if (k !== 'win') {
-          box(seg, m.trim, mid, .815, 0, w, .062, .066);
+          box(seg, m.alu, mid, .815, 0, w, .062, .066);
           for (const x of [l + .066, r - .066]) {
             box(seg, m.steel, x, .056, outside * .026, .012, .96, .018);
             box(cap, m.steel, x, 1.02, outside * .026, .012, 1.22, .018);
@@ -308,11 +429,15 @@ function contains(poly, x, z) {
 // Mounted lettering and logos use the same two brand assets as the 3D page header.
 function label(g, x, y, z, w, h, text, angle = 0, ink = '#333433') {
   const cv = document.createElement('canvas');
-  cv.width = 1024; cv.height = Math.ceil(1024 * h / w);
+  const W = text ? 1024 : 2048, k = W / 1024;
+  cv.width = W; cv.height = Math.ceil(W * h / w);
   const ctx = cv.getContext('2d');
   const map = new THREE.CanvasTexture(cv);
   map.colorSpace = THREE.SRGBColorSpace;
   map.anisotropy = 8;
+  // The club sign stands 4 cm off the wall: a soft shadow falls behind it, away from the sun.
+  const soft = text ? null : document.createElement('canvas');
+  const shade = soft && new THREE.CanvasTexture(soft);
   if (text) {
     ctx.fillStyle = ink; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.font = '600 ' + Math.round(cv.height * .78) + 'px Arial, sans-serif';
@@ -321,9 +446,9 @@ function label(g, x, y, z, w, h, text, angle = 0, ink = '#333433') {
     const draw = () => {
       const crest = document.querySelector('.mark-crest'), ph = document.querySelector('.mark-ph');
       if (!crest.naturalWidth || !ph.naturalWidth) return;
-      const ch = cv.height * .94, pw = 980 - ch, phh = pw * ph.naturalHeight / ph.naturalWidth;
-      ctx.clearRect(0, 0, 1024, cv.height);
-      ctx.drawImage(crest, 5, 5, ch, ch);
+      const ch = cv.height * .94, pw = 980 * k - ch, phh = pw * ph.naturalHeight / ph.naturalWidth;
+      ctx.clearRect(0, 0, W, cv.height);
+      ctx.drawImage(crest, 5 * k, 5 * k, ch, ch);
       // The round badge has opaque white lettering. Preserve its negative space
       // when rendering both club marks as dark aluminium cut-outs.
       const badge = ctx.getImageData(0, 0, cv.height, cv.height);
@@ -334,16 +459,21 @@ function label(g, x, y, z, w, h, text, angle = 0, ink = '#333433') {
         }
         ctx.putImageData(badge, 0, 0);
       }
-      ctx.drawImage(ph, 1020 - pw, (cv.height - phh) / 2, pw, phh);
+      ctx.drawImage(ph, 1020 * k - pw, (cv.height - phh) / 2, pw, phh);
       ctx.globalCompositeOperation = 'source-in';
-      ctx.fillStyle = '#353636'; ctx.fillRect(0, 0, 1024, cv.height);
+      ctx.fillStyle = '#353636'; ctx.fillRect(0, 0, W, cv.height);
       ctx.globalCompositeOperation = 'source-over';
       map.needsUpdate = true;
+      soft.width = 192; soft.height = Math.ceil(192 * h / w); // small, so it comes back blurred
+      const c = soft.getContext('2d'); c.imageSmoothingQuality = 'high'; c.drawImage(cv, 0, 0, soft.width, soft.height);
+      shade.needsUpdate = true;
     };
     document.querySelectorAll('.mark img').forEach(i => i.addEventListener('load', draw, { once: true }));
     draw();
   }
-  add(g, new THREE.PlaneGeometry(w, h), shell(0xffffff, { map, alphaTest: .32 }), x, y, z, angle);
+  const cut = { transparent: true, depthWrite: false, alphaTest: .01 };
+  if (soft) add(g, new THREE.PlaneGeometry(w, h), shell(0x000000, { map: shade, ...cut, opacity: .42 }), x + .03, y - .035, z - .008, angle);
+  add(g, new THREE.PlaneGeometry(w, h), shell(0xffffff, { map, ...cut }), x, y, z, angle);
 }
 
 function planter() {
@@ -355,7 +485,7 @@ function planter() {
 function pot(g, m, x, z, s = 1, y = 0, low = false) {
   const p = group(g, x, y, z); p.scale.setScalar(s);
   p.userData.planting = true;
-  add(p, m.bowl, m.paint);
+  add(p, m.bowl, m.render);
   disc(p, m.black, 0, .426, 0, .253, .005);
   if (low) {
     add(p, m.fronds, m.foliage, 0, .433, 0, x);
@@ -532,16 +662,16 @@ function bench(g, m, x, z, w, a = 0) {
 }
 function changing(g, m) {
   for (const [lx, bx, sign, sx, wall, gate] of [[10.97, 12.61, 1, 11.64, 13.09, 11.6], [14.59, 13.28, -1, 14.05, 15.88, 13.9]]) {
-    storage(g, m, lx, 5.1, 8, 3.58, sign * turn);
-    bench(g, m, bx, 5.1, 2.78, turn);
-    box(g, m.oak, bx + sign * .244, 1.396, 5.1, .039, .12, 2.777);
-    for (const side of [-1, 1]) box(g, m.trim, bx + sign * .244, .997, 5.1 + side * 1.205, .032, .43, .032);
+    storage(g, m, lx, 4.56, 7, 3.02, sign * turn);
+    bench(g, m, bx, 4.66, 2.5, turn);
+    box(g, m.oak, bx + sign * .244, 1.396, 4.66, .039, .12, 2.5);
+    for (const side of [-1, 1]) box(g, m.trim, bx + sign * .244, .997, 4.66 + side * 1.08, .032, .43, .032);
     for (let i = 0; i < 7; i++) {
-      const z = 3.81 + i * .427;
+      const z = 3.52 + i * .38;
       line(g, m.steel, [bx + sign * .244, 1.46, z], [bx + sign * .132, 1.518, z], .016);
     }
-    box(g, m.locker, gate, 1.02, 7.61, .767, .58, .052);
-    label(g, gate, 1.49, 7.639, .72, .095, sign === 1 ? 'Vestiaire femmes' : 'Vestiaire hommes');
+    box(g, m.locker, gate, 1.02, 6.77, .767, .58, .052);
+    label(g, gate, 1.49, 6.799, .72, .095, sign === 1 ? 'Vestiaire femmes' : 'Vestiaire hommes');
     for (const [i, z] of [.565, 1.427, 2.307].entries()) {
       const len = wall - sx;
       if (i > 0) box(g, m.locker, sx + len / 2, .095, z - .438, len, 1.915, .045);
@@ -561,102 +691,200 @@ function changing(g, m) {
   }
   // Existing stair and the landing opening share their two long edges.
   for (let i = 0; i < 16; i++) box(g, m.vinyl, 15.419, 0, 7.44 - (i + .5) * .272, .903, (i + 1) * STOREY / 16, .272);
-  line(g, m.steel, [15.82, 1, 7.435], [15.82, 4.025, 3.149], .028);
-  box(g, m.paper, 11.16, 2.406, 8.597, 2.788, .235, .095);
-  for (const x of [10.653, 11.674]) box(g, m.trim, x, 1.019, 8.593, .036, 1.388, .041);
-  label(g, 11.16, 2.526, 8.652, 2.7, .161, 'Accès vestiaires, sanitaires hommes, femmes');
+  box(g, m.paper, 11.04, 2.075, 8.655, .8, .22, .02);
+  label(g, 11.04, 2.23, 8.667, .72, .075, 'Accès vestiaires');
+  label(g, 11.04, 2.135, 8.667, .72, .052, 'sanitaires hommes, femmes');
+}
+
+// Backlit drinks fridge with a glazed door facing +z.
+function cooler(g, m, x, z, a = 0) {
+  const c = group(g, x, 0, z, a);
+  for (const i of [-1, 1]) box(c, m.trim, i * .335, .1, 0, .04, 1.86, .58);
+  box(c, m.trim, 0, 0, 0, .71, .16, .6); box(c, m.trim, 0, 1.92, 0, .71, .06, .6);
+  box(c, m.lit, 0, .16, -.27, .63, 1.76, .02);
+  const drinks = [m.clay, m.clay, m.green, m.lime, m.porcelain];
+  for (let j = 0; j < 5; j++) {
+    box(c, m.steel, 0, .2 + j * .35, 0, .63, .012, .48);
+    for (let i = 0; i < 6; i++) for (const d of [.02, .16]) disc(c, drinks[4 - j], -.255 + i * .102, .212 + j * .35, d, .032, .17, .036, 8);
+  }
+  box(c, m.glass, 0, .17, .285, .62, 1.74, .012);
+  for (const i of [-1, 1]) box(c, m.black, i * .33, .16, .29, .035, 1.76, .02);
+  box(c, m.steel, .3, .85, .32, .018, .5, .02);
+}
+function stool(g, m, x, z, a = 0, legs = m.wood, h = .74) {
+  const c = group(g, x, 0, z, a);
+  add(c, cushion(.37, .37, .075, .05), legs === m.wood ? m.linen : m.wood, 0, h - .02);
+  for (const i of [-1, 1]) for (const j of [-1, 1]) line(c, legs, [i * .19, 0, j * .19], [i * .145, h - .04, j * .145], legs === m.wood ? .019 : .012);
+  for (const i of [-1, 1]) { line(c, legs, [i * .172, .27, -.172], [i * .172, .27, .172], .01); line(c, m.steel, [-.176, .22, i * .176], [.176, .22, i * .176], .01); }
+}
+function bottles(g, m, x, y, z, list, along = .085) {
+  list.forEach((mat, i) => {
+    if (!mat) return;
+    const v = z + i * along;
+    disc(g, mat, x, y, v, .032, .17, .034, 10);
+    disc(g, mat, x, y + .17, v, .012, .09, .03, 10);
+  });
+}
+function monitor(g, m, x, y, z, a, w = .54) {
+  const c = group(g, x, y, z, a);
+  box(c, m.steel, 0, 0, -.05, .2, .012, .17, .004);
+  box(c, m.steel, 0, .01, -.09, .06, .2, .014);
+  box(c, m.steel, 0, .12, -.045, w, w * .62, .024, .008).rotation.x = -.07;
+  box(c, m.black, 0, .135, -.03, w - .03, w * .56, .006).rotation.x = -.07;
+  box(c, m.black, 0, 0, .2, w * .78, .014, .13, .004);
 }
 
 function kitchen(g, m) {
-  // Fluted return counter with grey top. The kitchen remains open behind it.
-  box(g, m.wood, 11.45, 0, 10.398, .6, 1, 2.3);
-  box(g, m.wood, 12.275, 0, 11.25, 1.05, 1, .6);
-  for (let i = 0; i < 43; i++) box(g, m.paint, 11.138, .068, 9.279 + i * .054, .026, .928, .023);
-  for (let i = 0; i < 30; i++) box(g, m.paint, 11.176 + i * .054, .068, 11.56, .022, .928, .024);
-  box(g, m.locker, 11.44, 1, 10.401, .696, .067, 2.395, .017);
-  box(g, m.locker, 12.316, 1, 11.25, 1.055, .067, .695, .017);
-  // A thin sign panel ends above the worktop, leaving an open passage on either side.
-  box(g, m.paint, 11.721, 1.067, 10.49, .082, 1.174, 1.68);
-  label(g, 11.668, 1.809, 10.49, 1.427, .411, null, -turn);
-  label(g, 11.668, 1.457, 10.49, 1.421, .142, 'TC BANDOL TENNIS PADEL', -turn);
-  box(g, m.black, 11.45, 1.069, 9.485, .175, .16, .055);
-  box(g, m.black, 11.444, 1.173, 9.485, .036, .214, .302, .012).rotation.z = -.27;
-  box(g, m.trim, 11.249, 1.069, 9.743, .184, .062, .109, .017);
-  box(g, m.trim, 11.499, 1.069, 10.02, .176, .142, .156, .018);
-  for (const z of [9.855, 10.844]) {
-    disc(g, m.linen, 10.762, .71, z, .205, .067);
-    for (const s of [-1, 1]) for (const t of [-1, 1]) line(g, m.wood, [10.762 + s * .166, 0, z + t * .166], [10.762 + s * .123, .719, z + t * .123], .024);
-    line(g, m.wood, [10.617, .264, z - .155], [10.617, .264, z + .155], .018);
+  // Pale fluted counter under a grey top. The return runs back to the kitchen
+  // on the façade side, so staff pass behind the sign wall.
+  box(g, m.wood, 10.5, 0, 10.45, .56, .985, 2.66);
+  box(g, m.wood, 11.26, 0, 11.5, .98, .985, .56);
+  box(g, m.trim, 10.5, 0, 10.45, .5, .06, 2.72);
+  for (let i = 0; i < 49; i++) box(g, m.wood, 10.211, .06, 9.14 + i * .0548, .024, .92, .034);
+  for (let i = 0; i < 28; i++) box(g, m.wood, 10.24 + i * .0548, .06, 11.79, .034, .92, .024);
+  box(g, m.worktop, 10.5, .985, 10.45, .68, .055, 2.78, .008);
+  box(g, m.worktop, 11.28, .985, 11.5, 1.02, .055, .68, .008);
+  // Sign wall: marks between the bottle shelves, readable from the lounge.
+  box(g, m.paint, 11.335, 1.02, 8.94, .02, 1.42, 2.5);
+  label(g, 11.318, 1.72, 9.12, 1.35, .39, null, -turn);
+  label(g, 11.318, 1.42, 9.12, 1.3, .115, 'TC BANDOL TENNIS PADEL', -turn);
+  const wine = m.black, water = m.edge, juice = m.lime;
+  for (const [y, z, w, list] of [
+    [2.09, 9.12, 1.5, [wine, wine, wine, wine, 0, 0, m.green, m.green, 0, 0, m.clay, m.clay]],
+    [1.17, 9.12, 1.5, [water, water, water, water, 0, juice, juice, m.clay, m.clay, 0, 0, m.green, m.green, m.green, m.green]],
+    [1.63, 8.05, .5, [m.clay, m.clay, juice, m.green, m.green]]]) {
+    box(g, m.oak, 11.23, y, z, .2, .035, w, .004);
+    bottles(g, m, 11.22, y + .035, z - w / 2 + .12, list);
   }
-  for (const [x, z, w, d] of [[14.288, 8.966, 3.143, .59], [16.154, 10.8, .583, 3.626], [14, 10.68, 1.62, .824]]) {
-    box(g, m.locker, x, 0, z, w, .86, d);
-    box(g, m.steel, x, .86, z, w + .045, .05, d + .045);
+  // Screen on the right-hand end, then two beer taps, till on the left.
+  monitor(g, m, 10.55, 1.04, 11.42, turn + .45);
+  box(g, m.black, 10.34, 1.04, 11.05, .09, .05, .17, .012);
+  for (const z of [10.42, 10.66]) {
+    disc(g, m.steel, 10.52, 1.04, z, .034, .3, .042);
+    disc(g, m.steel, 10.52, 1.34, z, .044, .03);
+    line(g, m.steel, [10.52, 1.27, z], [10.61, 1.25, z], .014);
+    line(g, m.steel, [10.61, 1.25, z], [10.61, 1.19, z], .011);
+    line(g, m.black, [10.52, 1.36, z], [10.49, 1.52, z], .017);
   }
-  box(g, m.steel, 12.345, 0, 9.008, .672, 1.949, .655, .033);
-  box(g, m.trim, 12.345, 1.214, 9.339, .653, .024, .018);
-  box(g, m.trim, 16.149, .909, 10.019, .415, .012, .631);
-  line(g, m.steel, [16.381, .9, 10.01], [16.325, 1.221, 10.01], .016);
-  line(g, m.steel, [16.325, 1.221, 10.01], [16.143, 1.221, 10.01], .016);
-  for (const x of [16.018, 16.284]) for (const z of [11.465, 11.767]) disc(g, m.black, x, .91, z, .115, .011);
+  box(g, m.steel, 10.56, 1.04, 10.54, .26, .014, .46, .004);
+  monitor(g, m, 10.52, 1.04, 9.4, turn, .3);
+  box(g, m.black, 10.4, 1.04, 9.68, .08, .05, .16, .01);
+  box(g, m.black, 10.56, 1.04, 9.92, .15, .13, .15, .015);
+  stool(g, m, 9.8, 9.8); stool(g, m, 9.8, 10.95, .1);
+  cooler(g, m, 7.98, 9.02); cooler(g, m, 14.72, 12.32, -turn);
+  // Grey kitchen units: sink under the arched window, hob on the back wall.
+  for (const [x, z, w, d] of [[15.58, 10.68, .6, 2.6], [14.3, 8.96, 1.9, .6], [12.35, 8.04, 1.45, .6], [13.6, 10.55, 1.4, .72]]) {
+    box(g, m.trim, x, 0, z, w - .05, .1, d - .05);
+    box(g, m.locker, x, .1, z, w, .77, d);
+    box(g, m.worktop, x, .87, z, w + .03, .04, d + .03);
+    const long = d > w, n = Math.max(2, Math.round((long ? d : w) / .6));
+    for (let i = 1; i < n; i++) for (const f of [-1, 1])
+      box(g, m.trim, long ? x + f * w / 2 : x - w / 2 + i * w / n, .12, long ? z - d / 2 + i * d / n : z + f * d / 2, long ? .004 : .006, .73, long ? .006 : .004);
+  }
+  box(g, m.steel, 15.56, .902, 10.9, .4, .012, .66);
+  box(g, m.trim, 15.56, .908, 10.9, .34, .008, .58);
+  line(g, m.black, [15.8, .9, 10.9], [15.8, 1.26, 10.9], .014);
+  line(g, m.black, [15.8, 1.26, 10.9], [15.6, 1.26, 10.9], .014);
+  line(g, m.black, [15.6, 1.26, 10.9], [15.6, 1.17, 10.9], .012);
+  box(g, m.black, 15.62, .91, 9.9, .34, .28, .46, .02);
+  box(g, m.steel, 15.58, .91, 11.65, .3, .25, .42, .02);
+  box(g, m.steel, 15.62, 0, 12.36, .66, 1.86, .66, .025);
+  box(g, m.trim, 15.284, .72, 12.36, .01, .012, .64);
+  box(g, m.steel, 15.265, .9, 12.12, .018, .62, .02);
+  box(g, m.black, 13.75, .91, 8.96, .58, .008, .5);
+  for (const x of [13.62, 13.88]) for (const z of [8.84, 9.08]) add(g, new THREE.RingGeometry(.07, .078, 24), m.trim, x, .92, z).rotation.x = -turn;
   for (let i = 0; i < 5; i++) box(g, m.wood, 7.138, .143 + .394 * i, 7.19, .449, .045, 2.296);
   for (const z of [6.089, 8.296]) for (const x of [6.945, 7.34]) box(g, m.trim, x, 0, z, .036, 1.783, .036);
   for (let i = 0; i < 3; i++) {
     const x = 5.548 + i * .452;
-    disc(g, m.steel, x, .01, 7.832, .202, .535);
-    for (const y of [.062, .424, .529]) disc(g, m.trim, x, y, 7.832, .206, .022);
-    disc(g, m.trim, x, .542, 7.832, .047, .031);
+    disc(g, m.steel, x, .01, 6.92, .202, .535);
+    for (const y of [.062, .424, .529]) disc(g, m.trim, x, y, 6.92, .206, .022);
+    disc(g, m.trim, x, .542, 6.92, .047, .031);
     for (let j = 0; j < 6; j++) disc(g, j % 2 ? m.green : m.navy, 7.137, .579 + i * .394, 6.372 + j * .335, .065, .244);
   }
 }
 
-function salon(g, m, props) {
-  // Keep the aisle along the fireplace clear from the porch to the bar.
-  box(g, m.rug, 5.7, .003, 11.697, 4.03, .015, 1.965);
-  lounge(g, m, 5.7, 12.189, 2.057, PI);
-  lounge(g, m, 4.169, 11.337, .81, turn + .21);
-  lounge(g, m, 7.231, 11.337, .81, -turn - .21);
-  table(g, m, 5.7, 11.259, 1.242, .524, .354);
-  box(g, m.stone, 4.72, .006, 8.879, 1.444, 2.927, .49);
-  box(g, m.black, 4.72, 1.235, 9.141, 1.223, .696, .059, .024);
-  // Pedestal, string bed, side clamps and tension head.
-  disc(g, m.trim, 4.539, 0, 9.617, .283, .062);
-  disc(g, m.trim, 4.539, .062, 9.617, .052, .834);
-  box(g, m.navy, 4.596, .888, 9.617, .821, .11, .341, .028);
-  for (const i of [-1, 1]) box(g, m.black, 4.477 + i * .218, .992, 9.617, .084, .123, .299);
-  for (let j = 0; j < 6; j++)line(g, m.steel, [4.243, 1.062, 9.523 + j * .035], [4.71, 1.062, 9.523 + j * .035], .005);
-  box(g, m.trim, 4.916, .996, 9.617, .176, .128, .171);
-  box(g, m.oak, 2.276, .035, 8.956, 2.924, .061, .448);
-  for (const x of [.916, 3.643]) box(g, m.trim, x, 0, 8.963, .033, 1.722, .034);
-  line(g, m.trim, [.9, 1.704, 8.963], [3.657, 1.704, 8.963], .02);
-  for (let i = 0; i < 19; i++) {
-    const x = 1.041 + i * .134, cloth = [m.paper, m.paper, m.navy, m.wood, m.linen, m.green][Math.floor(i / 3.2)];
-    line(g, m.trim, [x, 1.704, 8.963], [x, 1.543, 8.963], .01);
-    // Hanging jerseys taper into the shoulders. A slightly flared hem and
-    // staggered sleeves leave daylight between garments on the rail.
-    const hem = .945 - .059 * (i % 3);
-    add(g, profile([[hem,.07,.407,.034],[hem+.05,.066,.398,.031],
-      [1.179,.046,.364,.021],[1.397,.061,.406,.029],[1.506,.058,.355,.028],
-      [1.554,.047,.164,.021]], 2), cloth, x, 0, 8.963);
-    for (const sign of [-1,1]) {
-      const sleeve = profile([[0,.084,.137,.04],[.15,.071,.124,.035],[.198,.046,.076,.022]], 2);
-      add(g, sleeve, cloth, x, 1.276, 8.963 + sign * .254).rotation.x = -sign * .46;
-    }
-    add(g, profile([[1.538,.05,.165,.023],[1.573,.052,.145,.024]], 2), m.trim, x, 0, 8.963);
+// Low rounded sofa in bouclé, as in the lounge photograph.
+function couch(g, m, x, z, w, a = 0) {
+  const c = group(g, x, 0, z, a), n = 3, pitch = (w - .44) / n;
+  box(c, m.boucle, 0, .06, 0, w, .3, .88, .06);
+  for (const i of [-1, 1]) box(c, m.boucle, i * (w / 2 - .11), .08, 0, .23, .5, .9, .1);
+  box(c, m.boucle, 0, .1, -.36, w - .3, .62, .22, .1);
+  for (let i = 0; i < n; i++) {
+    const u = (i - 1) * pitch;
+    add(c, cushion(pitch - .008, .66, .2, .08, i), m.boucle, u, .34, .1);
+    add(c, cushion(pitch - .02, .42, .19, .08, i + 2), m.boucle, u, .66, -.2).rotation.x = turn - .2;
   }
-  for (const x of [1.772, 2.838]) box(g, m.trim, x, 1.013, 8.672, .029, 1.113, .032);
-  box(g, m.wood, 2.31, 1.79, 8.704, 1.382, .443, .054);
-  for (const z of [9.714, 12.019]) box(g, m.trim, .535, 0, z, .044, 1.84, .044);
-  // Keep the side window visible through the open racket display.
-  for (const y of [1.278, 1.797])
-    box(g, m.trim, .533, y, 10.872, .038, .043, 2.349);
-  label(g, 2.31, 2.023, 8.735, 1.141, .204, 'EYLAP', 0, '#fffdf6');
-  for (let j = 0; j < 4; j++) {
-    box(g, m.wood, .679, .145 + j * .295, 10.876, .414, .035, 2.323);
-    for (let i = 0; i < 6; i++) for (const s of [-1, 1]) {
-      const shoe = group(g, .675, .181 + j * .295, 9.937 + i * .372 + s * .062, turn);
-      add(shoe, m.sole, m.paper);
-      add(shoe, m.trainer, (j + i) % 4 ? m.linen : m.navy);
+  add(c, cushion(.42, .42, .15, .08, 5), m.linen, pitch * .95, .66, -.02).rotation.set(turn - .35, 0, .3);
+}
+function armchair(g, m, x, z, a) {
+  const c = group(g, x, 0, z, a);
+  for (const i of [-1, 1]) {
+    for (const [d, h] of [[.33, .58], [-.33, .6]]) box(c, m.wood, i * .35, 0, d, .045, h, .055, .008);
+    box(c, m.wood, i * .35, .58, 0, .06, .032, .76, .01);
+    box(c, m.wood, i * .35, .24, 0, .03, .06, .64);
+  }
+  add(c, cushion(.62, .64, .17, .06, x), m.boucle, 0, .3, .04);
+  add(c, cushion(.62, .5, .16, .06, z), m.boucle, 0, .62, -.27).rotation.x = turn - .26;
+}
+// A chrome rail of jerseys. Local z faces the room.
+function garments(g, m, u, d, n, cloths) {
+  const w = n * .1 + .24;
+  for (const i of [-1, 1]) {
+    line(g, m.steel, [u + i * w / 2, .04, d], [u + i * w / 2, 1.62, d], .014);
+    line(g, m.steel, [u + i * w / 2, .04, d - .24], [u + i * w / 2, .04, d + .24], .014);
+  }
+  line(g, m.steel, [u - w / 2, 1.62, d], [u + w / 2, 1.62, d], .014);
+  for (let i = 0; i < n; i++) {
+    const x = u + (i - (n - 1) / 2) * .1, cloth = cloths[Math.floor(i * cloths.length / n)], hem = .9 - .03 * (i % 3);
+    line(g, m.trim, [x, 1.62, d], [x, 1.5, d], .006);
+    const shirt = group(g, x, 0, d, .3);
+    add(shirt, profile([[hem,.05,.42,.024],[hem+.05,.048,.41,.022],[1.18,.04,.38,.018],
+      [1.36,.05,.42,.024],[1.46,.046,.36,.022],[1.51,.036,.16,.016]], 2), cloth);
+    for (const sign of [-1, 1])
+      add(shirt, profile([[0,.05,.14,.024],[.15,.045,.12,.02],[.2,.03,.07,.014]], 2), cloth, 0, 1.24, sign * .26).rotation.x = -sign * .46;
+  }
+}
+
+function salon(g, m, props) {
+  box(g, m.rug, 3.45, .003, 11.3, 3.9, .015, 2.3);
+  couch(g, m, 3.45, 12.17, 2.25, PI);
+  armchair(g, m, 4.55, 10.55, PI + .75 + PI);
+  armchair(g, m, 2.05, 10.7, .62);
+  table(g, m, 3.35, 11.02, 1.2, .62, .38, m.wood);
+  // Everything along the rear wall follows its angle.
+  const back = group(g, 0, 0, 7.76, .5262);
+  garments(back, m, 1.12, .72, 10, [m.cloth.white, m.cloth.navy, m.cloth.navy]);
+  garments(back, m, 2.35, .72, 8, [m.cloth.lime, m.cloth.white, m.cloth.navy]);
+  for (let j = 0; j < 2; j++) {
+    box(back, m.oak, 3.3, .16 + j * .34, .42, .78, .03, .34);
+    for (let i = 0; i < 3; i++) for (const q of [-1, 1]) {
+      const shoe = group(back, 3.06 + i * .24 + q * .052, .19 + j * .34, .42);
+      add(shoe, m.sole, m.paper); add(shoe, m.trainer, [m.lime, m.linen, m.navy][(i + j) % 3]);
     }
+  }
+  for (const u of [2.92, 3.68]) for (const d of [.27, .57]) box(back, m.oak, u, 0, d, .03, .62, .03);
+  box(back, m.wood, 3.36, 1.5, .15, .62, .42, .03);
+  label(back, 3.36, 1.76, .168, .5, .12, 'EYLAP', 0, '#fffdf6');
+  // Rubble chimney breast at full height, with the screen and the stringing machine.
+  const hearth = group(g, 4, 0, 7.76, -1.0785);
+  box(hearth, m.rubble, 0, 1.02, -.02, 1.52, 1.27, .07, 0, true);
+  box(hearth, m.black, 0, 1.22, .06, 1.24, .71, .045, .012);
+  for (const i of [-1, 1]) { box(hearth, m.trim, -.32 + i * .24, 0, .52, .07, .05, .62, .015); disc(hearth, m.black, -.32 + i * .24, 0, .8, .03, .03); }
+  box(hearth, m.trim, -.32, .03, .5, .5, .05, .09, .012);
+  box(hearth, m.trim, -.32, .05, .5, .1, .8, .1, .01);
+  box(hearth, m.navy, -.32, .82, .5, .52, .1, .24, .03);
+  label(hearth, -.32, .87, .623, .3, .05, 'Babolat', 0, '#ffffff');
+  const bed = add(hearth, new THREE.TorusGeometry(.17, .014, 6, 28), m.steel, -.2, 1.02, .5);
+  bed.rotation.x = turn; bed.scale.set(1.25, 1, 1);
+  for (const i of [-1, 1]) for (const j of [-1, 1]) box(hearth, m.black, -.2 + i * .19, .92, .5 + j * .1, .05, .13, .04, .01);
+  box(hearth, m.trim, -.62, .92, .5, .22, .15, .22, .025);
+  // Racket display under the glazing, on the reception side of the opening.
+  box(g, m.oak, 5.98, .56, 12.48, 1.4, .035, .36); box(g, m.oak, 5.98, .14, 12.48, 1.4, .035, .36);
+  for (const i of [-1, 1]) box(g, m.oak, 5.98 + i * .685, 0, 12.48, .035, .6, .36);
+  for (let i = 0; i < 5; i++) for (const q of [-1, 1]) {
+    const shoe = group(g, 5.45 + i * .265 + q * .052, .595, 12.4, PI);
+    add(shoe, m.sole, m.paper); add(shoe, m.trainer, [m.navy, m.linen, m.lime, m.navy, m.linen][i]);
   }
   for (let j = 0; j < 4; j++) {
     const src = props[j % 2 ? 'tennis' : 'padel'];
@@ -665,9 +893,8 @@ function salon(g, m, props) {
     const size = bounds.getSize(new THREE.Vector3());
     const longest = Math.max(...size.toArray());
     if (!longest) continue;
-    const mount = group(g, .619, 1.672, 9.974 + j * .586, turn);
-    const scale = (j % 2 ? .68 : .455) / longest;
-    mount.scale.setScalar(scale);
+    const mount = group(group(g, 5.5 + j * .32, .98, 12.6, PI), 0, 0, 0);
+    mount.scale.setScalar((j % 2 ? .68 : .455) / longest);
     p.position.sub(bounds.getCenter(new THREE.Vector3()));
     if (size.x === longest) mount.rotation.z = turn;
     if (size.z === longest) mount.rotation.x = turn;
@@ -676,9 +903,8 @@ function salon(g, m, props) {
     mount.add(p);
   }
   // Trophy ledge on the lounge side of the opening over reception.
-  const shelf = group(g, 7.65, 0, 10.655, -turn);
-  box(shelf, m.paint, 1.963, 0, -.115, .116, 2.218, .213);
-  box(shelf, m.paint, 0, 2.218, -.115, 4.042, .716, .213);
+  const shelf = group(g, 5.06, 0, 10.655, -turn);
+  box(shelf, m.paint, 0, 2.12, -.11, 4.1, .82, .2);
   box(shelf, m.paper, 0, 2.222, .147, 2.673, .055, .323, .008);
   for (let i = 0; i < 6; i++) {
     const x = -1.0175 + i * .407;
@@ -693,7 +919,6 @@ function salon(g, m, props) {
       add(shelf, new THREE.TubeGeometry(arc, 8, .008, 5), m.steel);
     }
   }
-  pot(g, m, 9.682, 12.334, .742);
 }
 
 function upstairs(g, m) {
@@ -715,13 +940,14 @@ function upstairs(g, m) {
   }
   table(g, m, 11.931, 5.554, 1.611, .619);
   chair(g, m, 11.931, 4.833);
-  box(g, m.oak, 12.876, 0, 3.167, 1.347, .754, .386);
-  pot(g, m, 13.352, 3.179, .343, .754);
+  monitor(g, m, 11.85, .75, 5.6, PI);
+  box(g, m.trim, 12.45, .75, 5.6, .16, .03, .3, .006);
+  storage(g, m, 12.82, 3.19, 3, 1.5);
   storage(g, m, 12.289, 6.307, 4, 2.017);
   bench(g, m, 12.173, 6.965, 1.599);
   toilet(g, m, 13.23, 8.122);
   basin(g, m, 10.988, 7.858, turn);
-  pot(g, m, 14.29, 3.489, .527);
+  pot(g, m, 15.62, 9.16, .527); // clear of the office door
   box(g, m.paper, 14.843, 0, 5.655, .123, .974, 3.65);
   box(g, m.paper, 15.363, 0, 7.474, 1.17, .974, .117);
   box(g, m.trim, 14.843, .974, 5.655, .146, .046, 3.673);
@@ -750,8 +976,10 @@ function bike(g, m, x, z, paint) {
 
 function parking(g, m, props) {
   // Two perpendicular banks leave the approach and the trunk clear.
-  box(g, m.grid, -18.15, -.244, 9.75, 4.3, .041, 6);
-  const p = group(g, 0, -.203, 0);
+  // Laid flush with the drive, inside a concrete kerb.
+  box(g, m.grid, -18.15, -.276, 9.75, 4.3, .041, 6);
+  kerbs(g, m.path2, [[-20.3, -.232, 6.75], [-16, -.232, 6.75], [-16, -.232, 12.75], [-20.3, -.232, 12.75]], { closed: true, height: .16 });
+  const p = group(g, 0, -.235, 0);
   for (let i = 0; i < 5; i++) {
     const z = 7.156 + i * .661;
     for (const x of [-17.779, -16.914]) line(p, m.trim, [x, 0, z], [x, .737, z], .023);
@@ -760,8 +988,9 @@ function parking(g, m, props) {
   }
   for (let i = 0; i <= 5; i++) {
     const x = -20.233 + .833 * i;
-    box(p, m.paper, x, .004, 11.545, .037, .005, 2.291);
     if (i === 5) continue;
+    for (const d of [-.16, .16]) line(p, m.trim, [x + .4165 + d, 0, 12.62], [x + .4165 + d, .42, 12.62], .02);
+    line(p, m.trim, [x + .2565, .42, 12.62], [x + .5765, .42, 12.62], .02);
     // Models are grounded and centred at export. The long axis must follow the bay.
     const base = props[i % 2 ? 'vespa' : 'gilera'];
     const model = base ? base.clone() : scooter(i % 2 ? 0xb5c5bb : 0x434447, m);
@@ -775,11 +1004,11 @@ function parking(g, m, props) {
     model.rotation.y = base ? (i % 2 ? 0 : -turn) : PI;
     p.add(model);
   }
-  box(p, m.paper, -18.15, .003, 12.69, 4.246, .005, .037);
 }
 
 function foosball(g, m, x, z) {
   const f = group(g, x, 0, z);
+  f.scale.x = .9; // 1.29 m long: fits between the window sill and the edge of the tiles
   for (const i of [-1, 1]) for (const j of [-1, 1]) line(f, m.trim, [i * .603, 0, j * .302], [i * .529, .731, j * .24], .048);
   box(f, m.wood, 0, .649, 0, 1.436, .158, .754, .03);
   box(f, m.green, 0, .805, 0, 1.343, .017, .654);
@@ -802,156 +1031,271 @@ function foosball(g, m, x, z) {
     }
   }
 }
-function terrace(g, roof, m) {
-  // The porch follows the shallow RDC outline. Only the café projects
-  // out to the outer edge on the site plan. Leave the stair completely open.
-  box(g, m.deck, 3.75, -.26, 13.88, 6.9, .26, 2.1);
-  box(g, m.deck, 11.9, -.26, 14.905, 9.4, .26, 4.15);
-  box(g, m.deck, 2.85, -.26, 15.105, 5.1, .1375, .35);
-  for (const [y,z] of [[0,14.93],[-.1225,15.28]]) {
-    box(g, m.deck, 2.85, y-.035, z, 5.1, .035, .052, .006);
-    box(g, m.trim, 2.85, y-.054, z, 5.1, .016, .008);
-  }
-  box(g, m.trim, 11.9, -.042, 16.994, 9.4, .032, .028);
-  rail(g, m, [7.265, 14.972], [7.265, 16.909]);
-  rail(g, m, [7.265, 16.909], [16.529, 16.909]);
-  rail(g, m, [16.529, 16.909], [16.529, 12.956]);
-  // 245 mm between the finished floor and the asphalt.
-  const ramp = group(g, 6.3, 0, 14.93);
-  const length = Math.hypot(4.9, .245);
-  ramp.rotation.x = Math.atan2(.245, 4.9);
-  box(ramp, m.deck, 0, -.255, length / 2, 1.8, .255, length);
-  for (const x of [-.818, .818]) {
-    line(ramp, m.trim, [x, .878, .02], [x, .878, length], .023);
-    for (const z of [.02, length / 2, length]) line(ramp, m.trim, [x, 0, z], [x, .878, z], .02);
-  }
-  for (const x of [.463, 5.11]) box(g, m.stone, x, 0, 14.329, .312, 2.729, .352).userData.building = true;
-  box(g, m.trim, 8.9, .002, 13.454, 1.67, .008, .936);
-  for (let j = 0; j < 18; j++) box(g, m.black, 8.9, .009, 13.032 + j * .05, 1.635, .004, .036);
-  box(g, m.trim, 1.71, .002, 13.367, .983, .009, .748);
-  for (let j = 0; j < 14; j++) box(g, m.black, 1.71, .011, 13.03 + j*.05, .953, .004, .034);
-  lounge(g, m, 3.121, 13.477, 1.64);
-  lounge(g, m, 4.535, 13.582, .746, -.51);
-  table(g, m, 3.276, 14.289, .996, .467, .364);
-  box(g, m.trim, .94, 0, 13.392, .4, .869, .413, .025);
-  box(g, m.black, .94, .686, 13.606, .32, .104, .016);
-  // Notice case and intercom between the pier and the reception doors.
-  box(roof, m.trim, 5.937, 1.176, 13.032, 1.166, .848, .085, .018);
-  box(roof, m.navy, 5.937, 1.227, 13.08, 1.057, .742, .013);
-  for (let j = 0; j < 4; j++) {
-    box(roof, j === 2 ? m.cushion : m.paper, 5.575 + j * .241, 1.5 - j % 2 * .131, 13.094, .192, .285, .009);
-  }
-  for (let j = 0; j < 4; j++) {
-    const x = 5.575 + j * .241, y = 1.5 - j % 2 * .131;
-    box(roof, j === 1 ? m.clay : m.navy, x, y + .192, 13.099, .154, .071, .003);
-    for (let i = 0; i < 5; i++) box(roof, m.trim, x, y + .031 * (i + 1), 13.099, .143, .008, .003);
-  }
-  box(roof, m.glass, 5.937, 1.22, 13.111, 1.076, .75, .008);
-  box(roof, m.trim, 6.702, 1.196, 13.013, .166, .299, .042, .008);
-  for (const x of [11.07, 13.408, 15.464]) bistro(g, m, x, 15.596, turn);
-  pot(g, m, 7.693, 16.408, .858); pot(g, m, 16.023, 13.648, .94);
-  // The tiled porch remains under the roof. The freestanding aluminium pergola
-  // covers the dining and lounge area and stops short of the trees.
-  box(g, m.tile, -.637, -.26, 10.705, 1.87, .26, 4.31);
-  box(g, m.tile, -.637, -.26, 13.681, 1.87, .26, 1.642);
-  foosball(g, m, -.558, 10.747);
-  box(g, m.deck, -3.978, -.26, 10.993, 4.807, .26, 7.006);
-  const cover = group(roof);
-  for (const x of [-6.19, -1.596]) for (const z of [7.717, 14.249]) {
-    box(cover, m.trim, x, 0, z, .094, 2.635, .094, .006);
-    box(cover, m.trim, x, 0, z, .181, .018, .181, .008);
-    box(cover, m.trim, x, 2.535, z, .108, .086, .108, .005);
-    for (const i of [-1,1]) for (const j of [-1,1])
-      disc(cover, m.steel, x + i*.067, .018, z + j*.067, .01, .009, .01, 6);
-  }
-  for (const z of [7.717, 14.249]) box(cover, m.trim, -3.895, 2.614, z, 4.791, .152, .112);
-  for (const x of [-6.19, -1.596]) box(cover, m.trim, x, 2.614, 10.983, .112, .152, 6.747);
-  for (let j = 0; j < 33; j++) {
-    const z = 7.845 + j * .196;
-    box(cover, m.steel, -3.895, 2.659, z, 4.52, .026, .113).rotation.x = -.33;
-  }
-  table(g, m, -3.668, 12.137, 2.111, 1.01, .737, m.trim);
-  for (let j = -1; j <= 1; j++) for (const i of [-1, 1]) chair(g, m, -3.668 + j * .642, 12.137 + i * .812, i > 0 ? PI : 0, true);
-  lounge(g, m, -4.254, 8.334, 2.418);
-  lounge(g, m, -5.734, 9.378, .883, turn);
-  table(g, m, -4.209, 9.436, 1.27, .574, .373);
-  for (const [x, z] of [[-5.795, 13.721], [-2.191, 8.302], [-5.91, 8.33]]) pot(g, m, x, z, .927, 0, true);
-  box(g, m.deck, -9.648, -.26, 11.201, 6.508, .26, 6.599);
-  for (const x of [-7.574, -9.647, -11.726]) for (const z of [9.48, 12.768]) bistro(g, m, x, z);
-  for (const z of [8.461, 13.918]) pot(g, m, -12.382, z, .91, 0, true);
+// Standing table with four stools for the front terrace.
+function highTable(g, m, x, z, a = 0) {
+  const t = group(g, x, 0, z, a);
+  disc(t, m.trim, 0, 0, 0, .24, .018, .25, 28);
+  disc(t, m.trim, 0, .018, 0, .032, 1.05, .032, 14);
+  disc(t, m.trim, 0, 1.06, 0, .35, .03, .345, 36);
+  for (let i = 0; i < 4; i++) stool(t, m, .64 * Math.cos(i * turn), .64 * Math.sin(i * turn), 0, m.trim, .76);
 }
-function lane(g, heads, m) {
-  slab(g, m.slab, [[.291, 6.5], [3.706, 6.5], [4.2, 5.6], [7.6, 3.55], [10.62, 3.55], [10.62, 5.3], [7.58, 5.3], [4.63, 7.06], [5, 8.54], [.291, 8.54]], 0, .201);
-  box(g, m.slab, -.687, -.26, 7.261, 1.961, .26, 2.557);
-  const incline = group(g, -1.667, 0, 6.69);
-  incline.rotation.z = .059;
-  box(incline, m.slab, -2.19, -.08, 0, 4.38, .08, 1.402);
-  for (const x of [1.44, 3.861, 7.302]) {
-    const z = x > 5 ? 5.034 : 8.224;
-    box(heads, m.trim, x, 1.979, z, 1.074, .601, .379);
-    for (let j = 0; j < 7; j++)box(heads, m.steel, x, 2.016 + j * .079, z - .205, 1.011, .028, .108).rotation.x = .366;
-    line(heads, m.trim, [x + .43, 2.004, z], [x + .43, .059, z], .019);
+// Painted wheelchair sign, drawn once for the ramp and the porch wall.
+function accessSign(ink, ground) {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 256;
+  const c = cv.getContext('2d');
+  if (ground) { c.fillStyle = ground; c.fillRect(0, 0, 256, 256); }
+  c.strokeStyle = c.fillStyle = ink; c.lineWidth = 17; c.lineCap = c.lineJoin = 'round';
+  c.beginPath(); c.arc(108, 44, 16, 0, 7); c.fill();
+  c.beginPath(); c.moveTo(108, 74); c.lineTo(112, 136); c.lineTo(164, 136); c.lineTo(188, 196); c.lineTo(206, 190); c.stroke();
+  c.beginPath(); c.moveTo(110, 102); c.lineTo(154, 102); c.stroke();
+  c.beginPath(); c.arc(116, 170, 50, -2.2, 1.15, true); c.stroke();
+  const map = new THREE.CanvasTexture(cv);
+  map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8;
+  return shell(0xffffff, { map, alphaTest: ground ? 0 : .4, polygonOffset: true, polygonOffsetFactor: -2 });
+}
+
+const DECK = -.2; // side terraces sit flush with the forecourt
+function terrace(g, roof, m) {
+  // Porch and café form one level deck, about 70 m2.
+  box(g, m.deck, 2.585, -.26, 14.565, 5.17, .26, 3.47);
+  box(g, m.deck, -.8, -.26, 15.6, 1.6, .26, 1.4);
+  box(g, m.deck, 10.885, -.26, 15.115, 11.43, .26, 4.57);
+  box(g, m.deck, 2.585, -.26, 16.475, 5.17, .1375, .35);
+  for (const [y, z] of [[0, 16.3], [-.1225, 16.65]]) {
+    box(g, m.deck, 2.585, y - .035, z, 5.17, .035, .052, .006);
+    box(g, m.trim, 2.585, y - .054, z, 5.17, .016, .008);
   }
-  for (const [x, z] of [[1, 5.996], [3.54, 6.052], [7.632, 3.041]]) pot(g, m, x, z, .74, -.213);
-  box(g, m.gravel, 17.991, -.245, 6.237, 2.64, .052, 12.286);
-  box(g, m.gravel, 16.364, -.245, 4.222, .657, .052, 8.46);
+  skirt(g, m, [[16.6, 12.98], [16.6, 17.4], [5.17, 17.4], [5.17, 16.3]], 0, -.255);
+  skirt(g, m, [[0, 16.3], [-1.6, 16.3]], 0, -.255);
+  for (const [y, h, z] of [[-.1225, .066, 16.306], [-.255, .075, 16.656]]) box(g, m.riser, 2.585, y, z, 5.17, h, .014, .003);
+  box(g, m.riser, -.006, -.255, 16.475, .014, .13, .35, .003);
+  rail(g, m, [5.23, 16.36], [5.23, 17.34]);
+  rail(g, m, [5.23, 17.34], [16.54, 17.34]);
+  rail(g, m, [16.54, 17.34], [16.54, 12.98]);
+  // Access ramp off the south end of the porch: 245 mm over 4.9 m, 5 %.
+  const ramp = group(g, -1.6, 0, 15.6), length = Math.hypot(4.9, .245);
+  ramp.rotation.z = Math.atan2(.245, 4.9);
+  box(ramp, m.path2, -length / 2, -.2, 0, length, .2, 1.4);
+  for (const z of [-.66, .66]) {
+    for (const y of [.9, .55]) line(ramp, m.steel, [-.02, y, z], [-length, y, z], .021);
+    for (let i = 0; i <= 4; i++) line(ramp, m.trim, [-.02 - i * (length - .04) / 4, 0, z], [-.02 - i * (length - .04) / 4, .9, z], .019);
+    box(ramp, m.trim, -length / 2, 0, z, length, .06, .03);
+  }
+  const paint = add(ramp, new THREE.PlaneGeometry(1, 1), accessSign('#fbfaf5'), -2.45, .004, 0);
+  paint.rotation.set(-turn, 0, turn);
+  // Entrance mats, bin and the porch lounge.
+  for (const [x, w] of [[1.7, .98], [8.9, 1.6], [12.05, .98]]) {
+    box(g, m.trim, x, .002, 13.4, w, .008, .75);
+    for (let j = 0; j < 14; j++) box(g, m.black, x, .009, 13.07 + j * .05, w - .03, .004, .034);
+  }
+  lounge(g, m, 3.3, 13.42, 1.95);
+  lounge(g, m, 4.3, 14.5, .78, -turn);
+  table(g, m, 3.15, 14.4, .98, .5, .36, m.trim);
+  box(g, m.trim, .48, 0, 13.22, .4, .87, .4, .02);
+  box(g, m.black, .48, .69, 13.425, .32, .1, .01);
+  // Marble plaque, framed notice board, intercom and the access sign.
+  box(roof, m.porcelain, .163, 1.32, 13.95, .03, .92, .58, .004);
+  const board = group(roof, 4.835, 0, 14.05, -turn);
+  box(board, m.blue, 0, 1.15, 0, 1.06, .82, .06, .012);
+  box(board, m.navy, 0, 1.2, .034, .96, .72, .006);
+  for (let j = 0; j < 4; j++) {
+    const x = -.33 + j * .22, y = 1.45 - j % 2 * .16;
+    box(board, j === 2 ? m.cushion : m.paper, x, y, .04, .18, .27, .004);
+    box(board, j === 1 ? m.clay : m.blue, x, y + .19, .044, .15, .06, .002);
+    for (let i = 0; i < 4; i++) box(board, m.trim, x, y + .032 * (i + 1), .044, .14, .007, .002);
+  }
+  box(board, m.glass, 0, 1.19, .056, .98, .74, .006);
+  box(roof, m.trim, 4.63, 1.22, 12.99, .17, .28, .05, .008);
+  add(roof, new THREE.PlaneGeometry(.3, .3), accessSign('#ffffff', '#1f5fae'), 5, 1.65, 15.172);
+  // Low stone planter carrying the climber beside the reception glazing.
+  box(g, m.stone, 5.86, 0, 14.8, 1.38, .52, .2); box(g, m.stone, 6.46, 0, 13.88, .2, .52, 1.66);
+  box(g, m.concrete, 5.86, .52, 14.8, 1.44, .05, .26); box(g, m.concrete, 6.46, .52, 13.83, .26, .05, 1.68);
+  box(g, m.gravel, 5.76, .1, 13.85, 1.2, .34, 1.7);
+  bistro(g, m, 7.72, 14, turn); bistro(g, m, 10.45, 14.1, turn); bistro(g, m, 14, 14.1, turn);
+  for (const [x, a] of [[7.35, .3], [9.85, .7], [12.35, .2], [14.85, .5]]) highTable(g, m, x, 16.05, a);
+  pot(g, m, 15.95, 13.55, .94); pot(g, m, 5.75, 16.75, .86, 0, true);
+  // Tiled porch under the south eaves, one step above the side deck.
+  slab(g, m.terra, [[0, 7.76], [0, 14.9], [-1.57, 14.9], [-1.57, 8.68]], 0, .26);
+  box(g, m.render, -1.6, -.26, 11.79, .06, .262, 6.22, .01);
+  box(g, m.terra, -1.78, -.26, 11.79, .34, .16, 6.22); box(g, m.render, -1.965, -.26, 11.79, .06, .162, 6.22, .01);
+  foosball(g, m, -.9, 10.72);
+  const side = group(g, 0, DECK, 0);
+  box(side, m.deck, -4.27, -.12, 10.6, 4.66, .12, 8.2);
+  skirt(g, m, [[-1.94, 14.7], [-13, 14.7], [-13, 7.7], [-6.6, 7.7], [-6.6, 6.5], [-1.94, 6.5]], DECK, DECK - .085);
+  const cover = group(roof, 0, DECK, 0);
+  const posts = [[-6.4, 6.75], [-6.4, 10.55], [-6.4, 14.35], [-2.24, 9.1], [-2.24, 14.35]];
+  for (const [x, z] of posts) {
+    box(cover, m.trim, x, 0, z, .11, 2.6, .11, .006);
+    box(cover, m.trim, x, 0, z, .19, .016, .19, .006);
+  }
+  for (const z of [6.75, 10.55, 14.35]) box(cover, m.trim, -4.32, 2.56, z, 4.27, .19, .11, .006);
+  for (const x of [-6.4, -2.24]) box(cover, m.trim, x, 2.56, 10.55, .11, .19, 7.71, .006);
+  for (let j = 0; j < 39; j++) {
+    const z = 6.92 + j * .19;
+    if (Math.abs(z - 10.55) < .1) continue;
+    box(cover, m.steel, -4.32, 2.66, z, 4.06, .026, .15).rotation.x = -.3;
+  }
+  table(side, m, -3.75, 12.55, 2.1, .98, .74, m.trim);
+  for (let j = -1; j <= 1; j++) for (const i of [-1, 1]) chair(side, m, -3.75 + j * .66, 12.55 + i * .78, i > 0 ? PI : 0, true);
+  lounge(side, m, -4.55, 7.5, 2.75); lounge(side, m, -5.75, 9.2, 1.75, turn);
+  table(side, m, -4.15, 9.05, 1.2, .62, .37, m.trim);
+  for (const [x, z] of [[-5.95, 14.1], [-3.95, 14.15], [-2.6, 7.35]]) pot(side, m, x, z, .95, 0, true);
+  // The same boards carry on under the pines.
+  box(side, m.deck, -9.8, -.12, 11.2, 6.4, .12, 7);
+  for (const x of [-7.75, -9.8, -11.85]) for (const z of [9.45, 12.85]) bistro(side, m, x, z);
+  for (const z of [8.3, 14.1]) pot(side, m, -12.55, z, .91, 0, true);
+}
+function lane(g, heads, m, soil) {
+  // Smooth paving, level at the accessible WC and easing down to the side deck.
+  slab(g, m.path2, [[3.4, 5.78], [3.58, 5.68], [4.28, 6.92], [7.58, 5.05], [10.62, 5.05], [10.62, 3.2], [7.3, 3.2], [3.4, 4.1]], 0, .24);
+  sheet(g, m.path2, [[3.4, 5.78], [-1.9, 8.86], [-2.3, 7], [-.9, 5.9], [3.4, 4.1]], x => -.2 * (3.4 - x) / 5.7, .2);
+  // Kerb along the garden side, the gravel banked up against it.
+  const fall = x => Math.min(0, -.2 * (3.4 - x) / 5.7), edge = [[-1.664, 6.5], [-.9, 5.9], [3.4, 4.1], [7.3, 3.2], [10.62, 3.2]];
+  kerbs(g, m.path2, edge.map(([x, z]) => [x, fall(x) + .004, z]));
+  loose(g, bank(edge.map(([x, z]) => [x - .03, z - .09]), { top: x => fall(x) - .05, ground: soil, reach: .8 }), m.gravel);
+  const back = group(heads, 0, 0, 7.76, .5262 + PI);
+  louvre(back, m, -3.4, 2.02, .33, .95);
+  const mid = group(heads, 5.93, 0, 5.985, .5155 + PI);
+  louvre(mid, m, .2, 2.02, .33, .95);
+  line(mid, m.trim, [-.2, 2.04, .17], [-.2, .06, .17], .019);
+  for (const [x, z] of [[8.35, 3.6], [4.95, 4.35]]) pot(g, m, x, z, .74);
+  loose(g, bed(rect(16.02, .05, 19.2, 12.38), { top: -.193, ground: soil, reach: .6 }), m.gravel);
   box(g, m.deck, 17.271, -.193, 10.467, .936, 1.281, 2.172);
   box(g, m.trim, 17.271, 1.087, 10.467, .964, .047, 2.201);
   box(g, m.trim, 17.742, -.157, 10.467, .021, 1.232, .021);
-  for (const z of [1.346, 2.169, 8.103]) pot(g, m, 16.685, z, .897, -.193);
+  for (const z of [1.346, 2.169, 8.103]) pot(g, m, 16.62, z, .897, -.193);
   // Green delivery-yard net above the stone plinth.
   box(g, m.stone, 19.308, -.193, 6.237, .23, .46, 12.3);
   for (let j = 0; j < 7; j++)box(g, m.trim, 19.308, .267, .108 + j * 2.043, .042, 1.46, .041);
   const mesh = shell(0x426650, { transparent: true, opacity: .63, depthWrite: false });
   box(g, mesh, 19.308, .27, 6.237, .015, 1.425, 12.3);
 }
-function kiosk(g, m, ground) {
-  const s = group(g, -32, ground, 42.25, -turn);
-  box(s, m.slab, 0, -.088, .683, 8.4, .105, 5.839);
-  box(s, m.wood, 0, 0, -1.139, 6, 2.704, .146);
-  for (const i of [-1, 1]) {
-    box(s, m.wood, i * 2.928, 0, 0, .144, 2.704, 2.398);
-    for (let j = 0; j < 19; j++)box(s, m.oak, i * 3.011, .023, -1.14 + j * .126, .032, 2.652, .118);
-    const x = i * 1.34;
-    box(s, m.oak, x, 0, 1.104, 2.412, 1.061, .166);
-    box(s, m.oak, x, 2.315, 1.104, 2.412, .384, .166);
-    box(s, m.steel, x, 1.018, 1.243, 2.463, .076, .58);
-    box(s, m.trim, x, 2.289, 1.672, 2.429, .054, 1.112).rotation.x = .156;
-    for (const t of [-1, 1]) line(s, m.trim, [x + t * 1.119, 1.708, 1.134], [x + t * 1.119, 2.22, 2.137], .02);
-    for (const t of [-1, 0, 1]) {
-      const u = x + t * .677;
-      disc(s, m.wood, u, .737, 1.87, .185, .063);
-      for (const q of [-1, 1]) for (const k of [-1, 1]) line(s, m.trim, [u + q * .164, 0, 1.87 + k * .164], [u + q * .11, .739, 1.87 + k * .11], .018);
-    }
-    box(s, m.locker, x, 0, -.771, 2.562, .899, .558);
-    box(s, m.steel, x, .899, -.771, 2.599, .044, .615);
+// Blue double gate between rendered pillars, at the head of the forecourt.
+function gateway(g, m) {
+  const x = 17, y = -.245;
+  for (const z of [17.55, 21.05]) {
+    box(g, m.paper, x, y, z, .46, 1.95, .46);
+    box(g, m.trim, x, y + 1.95, z, .54, .05, .54, .008);
   }
-  for (const x of [-2.766, 0, 2.766]) box(s, m.wood, x, 0, 1.107, x === 0 ? .277 : .468, 2.709, .171);
-  for (let j = 0; j < 49; j++) box(s, m.oak, -2.94 + j * .1225, 0, 1.198, .115, 1.012, .02);
-  box(s, m.trim, 0, 2.697, 0, 6.116, .105, 2.524);
+  // Two aluminium leaves: a solid frame filled with horizontal slats.
+  for (const [z, sign] of [[17.8, 1], [20.8, -1]]) {
+    const leaf = group(g, x, y + .07, z, sign > 0 ? -turn - .95 : turn + .95);
+    const w = 1.47, h = 1.6, f = .08, n = 11, step = (h - 2 * f) / n;
+    for (const u of [f / 2, w - f / 2]) box(leaf, m.trim, u, 0, 0, f, h, .055, .006);
+    for (const v of [0, h - f]) box(leaf, m.trim, w / 2, v, 0, w - 2 * f, f, .055);
+    for (let k = 0; k < n; k++) box(leaf, m.trim, w / 2, f + k * step + .009, 0, w - 2 * f, step - .018, .026);
+    for (const v of [.2, h - .3]) box(leaf, m.trim, -.03, v, 0, .06, .1, .07);
+    // Lever handle on the meeting stile, both faces.
+    for (const d of [-1, 1]) {
+      box(leaf, m.steel, w - f / 2, .93, d * .032, .035, .19, .01);
+      box(leaf, m.steel, w - f / 2 - .05, 1.04, d * .062, .13, .02, .018);
+      box(leaf, m.steel, w - f / 2, 1.04, d * .046, .02, .02, .032);
+    }
+  }
+  box(g, m.stone, x, y, 14.95, .24, .36, 4.3); box(g, m.concrete, x, y + .36, 14.95, .3, .05, 4.34);
+  bars(g, m, [x, 12.85], [x, 17.25], y + .41, 1.12);
+  box(g, m.stone, x, y, 22.75, .5, 1.75, .7); box(g, m.concrete, x, y + 1.75, 22.75, .56, .06, .76);
+  box(g, m.paper, x - .27, y + .85, 22.75, .02, .55, .5, .004);
+}
+// Boules court, 12 by 3 m, between the scooters and the padel.
+function boules(g, m, soil) {
+  const x = -24.3, z = 16.45, y = -.24;
+  loose(g, bed(rect(x - 2.3, z - 6.8, x + 2.3, z + 6.8), { top: y + .01, ground: soil, reach: .55 }), m.gravel);
+  box(g, m.sand, x, y - .04, z, 3, .075, 12);
+  for (const i of [-1, 1]) {
+    box(g, m.wood, x + i * 1.56, y - .04, z, .12, .2, 12.24, .01);
+    box(g, m.wood, x, y - .04, z + i * 6.06, 3, .2, .12, .01);
+  }
+  const ball = new THREE.SphereGeometry(.038, 16, 10);
+  for (const [u, v] of [[.2, 2.9], [-.35, 3.2], [.5, 3.35], [-.1, 3.7], [.05, 2.45], [-.7, 2.7]]) add(g, ball, m.steel, x + u, y + .073, z + v);
+  add(g, new THREE.SphereGeometry(.016, 10, 8), m.lime, x + .02, y + .05, z + 3.1);
+  for (const v of [-2.6, 2.6]) {
+    const seat = group(g, x + 2.02, y + .01, z + v, turn);
+    for (const q of [-1, 0, 1]) box(seat, m.wood, 0, .42, q * .13, 1.6, .045, .115, .008);
+    for (const q of [-.62, .62]) box(seat, m.trim, q, 0, 0, .05, .42, .36);
+  }
+}
+// Container clad in pale upright battens, standing straight on the gravel.
+function kiosk(g, m, ground, soil) {
+  const s = group(g, -32, ground, 42.25, -turn);
+  loose(g, bed(rect(-36.4, 37.7, -29.4, 46.8), { top: ground + .015, ground: soil, reach: .9 }), m.gravel);
+  for (const x of [-2.6, 0, 2.6]) for (const z of [-.95, .95]) box(s, m.concrete, x, 0, z, .3, .1, .22);
+  const y0 = .1, H = 2.5, L = 6.06, D = 2.44, hatch = [1.42, 2.14];
+  box(s, m.trim, 0, y0, 0, L, .09, D);
+  box(s, m.paper, 0, y0 + .09, -D / 2 + .05, L - .1, H - .1, .05);
+  for (const i of [-1, 1]) box(s, m.paper, i * (L / 2 - .05), y0 + .09, 0, .05, H - .1, D - .1);
+  box(s, m.vinyl, 0, y0 + .09, 0, L - .12, .02, D - .12);
+  // Dark lining first, so the gaps between the battens read as shadow.
+  const skin = (x, y, z, w, h, d) => box(s, m.black, x, y, z, w, h, d);
+  skin(0, y0, -D / 2, L, H, .03);
+  for (const i of [-1, 1]) skin(i * L / 2, y0, 0, .03, H, D);
+  const front = D / 2, open = [[-hatch[0] - 1.07, -hatch[0] + 1.07], [hatch[0] - 1.07, hatch[0] + 1.07]];
+  skin(0, y0, front, L, 1, .03); skin(0, y0 + 2.12, front, L, H - 2.12, .03);
+  for (const [a, b] of [[-L / 2, open[0][0]], [open[0][1], open[1][0]], [open[1][1], L / 2]]) skin((a + b) / 2, y0 + 1, front, b - a, 1.12, .03);
+  const batten = (x, y, z, h, a) => box(s, a ? m.batten : m.batten2, x, y, z, a === 2 ? .024 : .074, h, a === 2 ? .074 : .024);
+  for (let i = 0, n = Math.round(L / .092); i < n; i++) {
+    const x = -L / 2 + (i + .5) * L / n, tone = (i * 7) % 3 ? 1 : 0;
+    batten(x, y0, -D / 2 - .028, H, tone);
+    if (open.some(([a, b]) => x > a && x < b)) { batten(x, y0, front + .028, .98, tone); batten(x, y0 + 2.14, front + .028, H - 2.14, tone); }
+    else batten(x, y0, front + .028, H, tone);
+  }
+  for (const i of [-1, 1]) for (let j = 0, n = Math.round(D / .092); j < n; j++)
+    batten(i * (L / 2 + .028), y0, -D / 2 + (j + .5) * D / n, H, 2);
+  box(s, m.black, 0, y0 + H, 0, L + .16, .09, D + .16, .006);
+  for (const [a, b] of open) {
+    const x = (a + b) / 2, w = b - a;
+    for (const e of [a, b]) box(s, m.black, e, y0 + 1, front, .035, 1.13, .1);
+    box(s, m.black, x, y0 + 2.12, front, w, .035, .1);
+    // Steel counter on black brackets.
+    box(s, m.steel, x, y0 + .97, front + .2, w + .06, .045, .56, .006);
+    for (const e of [-.75, .75]) line(s, m.black, [x + e, y0 + .95, front + .4], [x + e, y0 + .62, front + .05], .014);
+    // Flap hatch, propped open on gas struts and clad like the walls.
+    const flap = group(s, x, y0 + 2.15, front + .05); flap.rotation.x = -1.32;
+    box(flap, m.black, 0, -1.1, 0, w, 1.1, .03);
+    for (let i = 0, n = Math.round(w / .092); i < n; i++) box(flap, m.batten, -w / 2 + (i + .5) * w / n, -1.1, .028, .074, 1.1, .024);
+    for (const e of [-1, 1]) line(s, m.black, [x + e * (w / 2 - .04), y0 + 1.55, front + .03], [x + e * (w / 2 - .04), y0 + 2, front + .74], .012);
+    // Working wall inside: fridge, shelves, glasses.
+    box(s, m.locker, x, y0 + .11, -.82, w - .2, .86, .56); box(s, m.steel, x, y0 + .97, -.82, w - .16, .04, .6);
+    for (const h of [1.42, 1.78]) {
+      box(s, m.oak, x, y0 + h, -.99, w - .3, .03, .24);
+      for (let i = 0; i < 13; i++) disc(s, [m.green, m.clay, m.edge, m.porcelain][(i + (h > 1.5 ? 1 : 0)) % 4], x - .82 + i * .137, y0 + h + .03, -.99, .033, .19, .035, 8);
+    }
+    for (const e of [-.42, .42]) stool(s, m, x + e, front + .82, 0, m.trim, .75);
+    line(s, m.black, [x, y0 + H, .3], [x, y0 + 2.1, .3], .006);
+    add(s, new THREE.SphereGeometry(.05, 12, 8), m.glow, x, y0 + 2.05, .3);
+  }
+  gear(s, m, { add, box, disc, line, group }, front);
+  highTable(s, m, 0, front + 2.35, .4);
+  disc(s, m.black, 0, y0 + H + .09, 0, .001, .001);
 }
 
-// Two intersecting canal-tile roofs. Keep the lower eaves over the existing porch.
+// Two intersecting canal-tile gables upstairs, one hipped lean-to below.
 function roofs(g, up, m) {
   const upNormal = new THREE.Vector3(0, 1, 0);
+  // No two tiles leave the kiln the same.
+  const fired = (c, i) => {
+    const f = Math.abs(Math.sin(i * 12.9898) * 43758.5453) % 1, h = Math.abs(Math.sin(i * 78.233) * 12345.678) % 1;
+    c.setRGB(.78 + .34 * f, (.78 + .34 * f) * (.95 + .07 * h), (.78 + .34 * f) * (.9 + .12 * h));
+  };
   function tiles(parent, depth, length, height) {
     const count = Math.ceil(depth / .234);
     const segments = Array.from({ length: count }, (_, i) => {
       const x = (i + .5) * depth / count - depth / 2;
       return [new THREE.Vector3(x, height, -length / 2), new THREE.Vector3(x, height, length / 2), upNormal];
     });
-    parent.add(channels(segments, m.canal, { r: .064 }));
+    parent.add(channels(segments, m.canal, { r: .064, tint: fired }));
+    const fallen = litter();
+    for (let i = 1; i < count; i++) { const x = i * depth / count - depth / 2; fallen.channel(new THREE.Vector3(x, 0, -length / 2), new THREE.Vector3(x, 0, length / 2), .1); }
+    fallen.into(parent);
   }
   // Project the cut tile ends beyond the fascia. A short, tapered
   // half-barrel gives the verge a visible lip and a hollow underside.
   function eaves(parent, width, z, y) {
     const count = Math.ceil(width / .234);
-    const lip = new THREE.CylinderGeometry(.071, .064, .178, 9, 1, true, turn, PI);
-    lip.rotateX(turn);
-    for (let i = 0; i < count; i++) {
+    parent.add(channels(Array.from({ length: count }, (_, i) => {
       const x = (i + .5) * width / count - width / 2;
-      add(parent, lip, m.clay, x, y, z - .024);
-    }
+      return [new THREE.Vector3(x, y, z - .113), new THREE.Vector3(x, y - .004, z + .065), upNormal];
+    }), m.canal, { r: .071, tint: fired }));
     box(parent, m.wood, 0, y - .119, z + .006, width, .096, .061, .009);
   }
   function pitch(parent, x0, x1, z0, z1, eave, rise) {
@@ -970,9 +1314,10 @@ function roofs(g, up, m) {
         box(half, m.wood, 0, -.24, z0 + .286 + i * .68 - mid, length, .105, .072);
     }
     const count = Math.ceil(depth / .385), step = depth / count;
-    const cap = new THREE.CylinderGeometry(.134, .111, step + .035, 12, 1, true, turn, PI);
-    cap.rotateX(turn);
-    for (let i = 0; i < count; i++) add(parent, cap, m.clay, cx, eave + rise + .018, z0 + (i + .5) * step);
+    // Each ridge tile laps over the next, so the line steps instead of running as one tube.
+    parent.add(channels(Array.from({ length: count }, (_, i) => [
+      new THREE.Vector3(cx, eave + rise - .002, z0 + i * step - .02), new THREE.Vector3(cx, eave + rise + .028, z0 + (i + 1) * step + .03), upNormal,
+    ]), m.canal, { r: .124, tint: fired }));
     for (const z of [z0 + .394, z1 - .394]) {
       const triangle = new THREE.Shape();
       triangle.moveTo(x0 + .182, eave - .199);
@@ -984,50 +1329,80 @@ function roofs(g, up, m) {
   }
   pitch(up, 4.982, 16.291, 8.119, 13.31, 2.895, 1.374);
   pitch(up, 10.315, 16.295, -.414, 8.87, 2.909, .792);
-  // Lean-to roof over the salon and front porch.
-  const r = group(g, 1.734, 3.081, 11.403);
-  r.rotation.x = .134;
-  box(r, m.roof, 0, 0, 0, 6.831, .134, 6.55);
-  box(r, m.wood, 0, -.032, 0, 6.831, .036, 6.55);
-  tiles(r, 6.831, 6.55, .131);
-  eaves(r, 6.831, 3.275, .131);
-  box(r, m.oak, 0, -.163, 3.209, 6.821, .17, .114);
-  for (const x of [-.944, 1.632, 2.884]) {
-    box(r, m.trim, x, -.112, 3.275, .16, .114, .071);
-    box(r, m.porcelain, x, -.098, 3.313, .131, .079, .011);
+  const planes = [[(x, z) => x + z - 13.06, true], [(x, z) => 13.06 - x - z, false]];
+  const above = new THREE.Vector3(0, 1, 0);
+  for (const [side, front] of planes) {
+    const poly = clip(ROOF, side);
+    sheet(g, m.roof, poly, roofY, .13);
+    sheet(g, m.timber, poly, (x, z) => roofY(x, z) - .13, .034);
+    const k = front ? 0 : 1, lo = Math.min(...poly.map(p => p[k])), hi = Math.max(...poly.map(p => p[k]));
+    const span = c => {
+      const line = clip(clip(poly, (...p) => p[k] - c + .001), (...p) => c + .001 - p[k]).map(p => p[1 - k]);
+      return line.length ? [Math.min(...line), Math.max(...line)] : [0, 0];
+    };
+    const at = (c, d) => { const [x, z] = front ? [c, d] : [d, c]; return new THREE.Vector3(x, roofY(x, z) + .006, z); };
+    const rows = [], fallen = litter(), count = Math.ceil((hi - lo) / .234);
+    for (let i = 0; i < count; i++) {
+      const c = lo + (i + .5) * (hi - lo) / count, [a, b] = span(c);
+      if (b - a > .05) rows.push([at(c, a), at(c, b), above]);
+      const v = c + .5 * (hi - lo) / count, [e, f] = span(v);
+      if (i < count - 1 && f - e > 1.2) fallen.channel(at(v, e), at(v, f), .18);
+    }
+    fallen.into(g);
+    g.add(channels(rows, m.canal, { r: .064, tint: fired }));
+    // Purlins run level, parallel to the eaves.
+    const d = 1 - k, from = Math.min(...poly.map(p => p[d])), to = Math.max(...poly.map(p => p[d]));
+    for (let c = from + .3; c < to - .1; c += .46) {
+      const cross = clip(clip(poly, (...p) => p[d] - c + .001), (...p) => c + .001 - p[d]).map(p => p[k]);
+      if (!cross.length) continue;
+      const a = Math.min(...cross) + .02, b = Math.max(...cross) - .02;
+      const [x, z] = front ? [(a + b) / 2, c] : [c, (a + b) / 2];
+      if (b - a > .2) box(g, m.timber, x, roofY(x, z) - .262, z, front ? b - a : .066, .1, front ? .066 : b - a);
+    }
   }
-  for (let j = 0; j < 10; j++)box(r, m.wood, -3.155 + j * .701, -.147, 0, .085, .127, 6.59);
-  // Close the tapering gap between the level lintels and the sloping timber soffit.
-  box(g, m.concrete, 2.654, 2.936, 8.54, 4.999, .498, .292);
-  const end = new THREE.Shape();
-  end.moveTo(8.4, 2.934);
-  end.lineTo(12.74, 2.934);
-  end.lineTo(8.4, 3.49);
-  const returnWall = new THREE.ExtrudeGeometry(end, { depth: .277, bevelEnabled: false });
-  returnWall.rotateY(-turn);
-  add(g, mapUV(returnWall, 0, 0, 0), m.concrete, .437);
-  box(g, m.stone, 4.55, 2.933, 8.879, 1.104, .353, .49);
-  box(g, m.stone, 4.278, 2.813, 7.221, .765, 2.345, .835);
-  box(g, m.concrete, 4.278, 5.161, 7.221, .916, .125, .99);
-  label(up, 10.593, 2.12, 12.995, 3.85, 1.03, null);
-  label(up, 10.593, 1.342, 12.995, 3.64, .261, 'TC BANDOL TENNIS PADEL');
-  // The entry photo shows a narrow canopy and exposed grey rainwater pipes.
-  const awning = group(g, 13.73, 2.657, 12.985);
-  awning.rotation.x = .16;
-  box(awning, m.linen, 0, -.031, .57, 3.986, .051, 1.14);
-  box(awning, m.trim, 0, -.057, 1.113, 4.016, .042, .055);
-  box(awning, m.trim, 0, -.02, .039, 4.034, .127, .1, .02);
-  for (const x of [-1.89, 1.89]) {
-    box(awning, m.steel, x, -.371, -.048, .078, .347, .064);
-    disc(awning, m.trim, x, -.079, 1.042, .041, .051);
-    line(awning, m.steel, [x, -.331, -.053], [x, -.055, 1.09], .019);
-  }
+  const hip = [];
   for (let i = 0; i < 24; i++) {
-    const x = -1.913 + i * .1663;
-    box(awning, m.linen, x, -.125, 1.141, .1663, .111, .02);
-    disc(awning, m.linen, x, -.113, 1.136, .083, .021, .083, 12).rotation.x = turn;
+    const p = i / 24, q = (i + 1.12) / 24, at = (t, lift) => new THREE.Vector3(-2.12 + 7.1 * t, 2.665 + 1.562 * t + lift, 15.18 - 7.1 * t);
+    hip.push([at(p, .02), at(q, -.008), above]);
   }
-  for (const x of [5.512, 15.964]) {
+  g.add(channels(hip, m.canal, { r: .125, tint: fired }));
+  const front = group(g, 1.585, 0, 15.13), south = group(g, -2.07, 0, 11.74, -turn);
+  eaves(front, 7.31, 0, 2.666);
+  eaves(south, 6.78, 0, 2.666);
+  // Dark timber beams carry the eaves on the stone side walls.
+  box(g, m.fascia, 1.585, 2.335, 14.86, 7.2, .2, .17, .012);
+  box(g, m.fascia, -1.86, 2.335, 11.68, .17, .2, 6.25, .012);
+  for (const x of [.95, 3.95]) {
+    box(g, m.trim, x, 2.39, 14.985, .16, .114, .071);
+    box(g, m.glow, x, 2.404, 15.022, .131, .079, .011);
+  }
+  // Raking walls close the lounge up to the ceiling.
+  const stoneOut = (a, b, mat, y0 = 2.94) => {
+    infill(g, m.paint, a, b, .25, y0, soffit);
+    infill(g, mat, a, b, .03, y0, soffit, (contains(RDC_FOOT, (a[0] + b[0]) / 2 - (b[1] - a[1]) * .02, (a[1] + b[1]) / 2 + (b[0] - a[0]) * .02) ? -1 : 1) * .139);
+  };
+  stoneOut([5.05, 12.83], [0, 12.83], m.stone);
+  stoneOut([0, 12.83], [0, 7.76], m.concrete);
+  const R = t => [3.58 * t, 7.76 - 2.08 * t];
+  stoneOut(R(0), R(.126), m.stone); stoneOut(R(.126), R(.712), m.concrete); stoneOut(R(.712), R(1), m.stone);
+  stoneOut([3.58, 5.68], [4.28, 6.92], m.stone);
+  infill(g, m.paint, [5.17, 8.4], [5.17, 12.83], .2, 2.94, soffit);
+  // Three painted beams fan out over the lounge.
+  const under = (x, z) => [x, soffit(x, z) - .02, z];
+  beam(g, m.beam, under(.2, 12.72), under(4.2, 8.86), .2, .34);
+  beam(g, m.beam, under(1.72, 11.34), under(1.95, 6.8), .2, .32);
+  beam(g, m.beam, under(1.72, 11.34), under(5.07, 10.7), .2, .32);
+  // Rubble chimney breast, and its rendered stack above the tiles.
+  slab(g, m.rubble, FLOORS.rdc.chimney, 3.9, 2.88);
+  slab(g, m.concrete, [[4.02, 7.12], [4.62, 6.79], [5.13, 7.52], [5.13, 8.31], [4.52, 8.31]], 5.42, 1.65);
+  slab(g, m.concrete, [[3.94, 7.09], [4.64, 6.69], [5.2, 7.49], [5.2, 8.38], [4.46, 8.38]], 5.54, .12);
+  label(up, 10.593, 2.12, 13.0, 3.85, 1.03, null);
+  // Slim aluminium canopy over the café doors.
+  const awning = group(g, 12.75, 2.47, 12.985);
+  box(awning, m.trim, 0, 0, .48, 3.86, .07, .96, .008);
+  box(awning, m.steel, 0, -.012, .955, 3.88, .1, .022);
+  for (const x of [-1.7, 0, 1.7]) line(awning, m.steel, [x, .45, 0], [x, .07, .78], .012);
+  for (const x of [15.964]) {
     line(g, m.trim, [x, 0, 13.033], [x, 2.959, 13.033], .041);
     line(up, m.trim, [x, -.141, 13.033], [x, 2.918, 13.033], .041);
     for (const y of [.37, 2.45]) {
@@ -1038,21 +1413,67 @@ function roofs(g, up, m) {
 }
 
 function upperDeck(g, m) {
+  // Bare waterproofing inside a concrete kerb. The railing already there stays,
+  // stripped of its green mesh and painted black.
   const pts = FLOORS.r1.rooms.find(r => r.id === 'terrasse').poly;
-  slab(g, m.concrete, pts, -.052, .155);
-  slab(g, m.deck, pts, 0, .051);
-  for (let i = 0; i < 3; i++)rail(g, m, pts[i], pts[i + 1]);
+  slab(g, m.concrete, pts, -.03, .175);
+  slab(g, m.membrane, pts, 0, .03);
+  const wave = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(Array.from({ length: 9 }, (_, i) =>
+    new THREE.Vector3(.026 * Math.sin(i * PI / 2), i * .095, 0))), 16, .0075, 5);
+  for (let i = 0; i < 2; i++) {
+    const [f, len] = run(g, pts[i], pts[i + 1]);
+    box(f, m.concrete, len / 2, -.2, 0, len + .1, .36, .2, .01);
+    for (const y of [.24, 1.03]) box(f, m.black, len / 2, y, 0, len, .035, .035);
+    for (let j = 0, n = Math.ceil(len / 1.5); j <= n; j++) box(f, m.black, len * j / n, .16, 0, .04, .92, .04);
+    for (let j = 1, n = Math.round(len / .125); j < n; j++) add(f, wave, m.black, len * j / n, .26, 0);
+  }
+  // Low raking parapet where the lounge roof meets the terrace.
+  for (const [a, b] of [[pts[2], pts[3]], [pts[3], pts[4]]]) infill(g, m.concrete, a, b, .16, -.15, (x, z) => roofY(x, z) - STOREY - .05);
   bistro(g, m, 8.877, 5.543, turn);
-  bistro(g, m, 6.075, 6.841);
-  pot(g, m, 5.31, 7.938, .936);
+  bistro(g, m, 6.375, 6.841);
+  pot(g, m, 5.75, 8.05, .936);
   pot(g, m, 9.866, 7.793, .946);
   bistro(g, m, 6.122, 10.736);
   pot(g, m, 5.591, 12.352, .592);
   box(g, m.concrete, 5.215, 0, 10.668, .176, .892, 4.275);
-  box(g, m.paint, 5.215, .892, 10.668, .292, .082, 4.275);
-  for (let j = 0; j < 13; j++)box(g, m.trim, 10.703, 0, .116 + j * .15, .024, .981, .026);
-  box(g, m.trim, 10.703, .981, 1.023, .065, .055, 1.963);
-  box(g, m.trim, 10.703, .164, 1.023, .054, .044, 1.963);
+  box(g, m.concrete, 5.215, .892, 10.668, .24, .05, 4.275);
+
+  // Balcon 1: a solid ledge, no bars, as on the photos of the office (bureau) and of the path (allee).
+  // Flush with the façade outside; inside, a thick band stands proud of the wall below it.
+  box(g, m.paint, 10.595, 0, .957, .2, .64, 2.165);
+  box(g, m.paint, 10.64, .62, .957, .29, .28, 2.165, .012);
+  box(g, m.stone, 10.481, 0, .95, .03, .9, 2.18);
+  box(g, m.concrete, 10.551, 0, -.139, .17, .9, .03);
+  box(g, m.alu, 10.535, .9, 1.02, .05, .03, 1.79);
+}
+
+// Scale figures, clear of the furniture. Those upstairs lift away with their floor.
+function people(plan, interior, rooms) {
+  const put = (g, y, list) => {
+    for (const [who, x, z] of list) { const f = figure(FIG[who], x, y, z); if (f) g.add(f); }
+  };
+  put(interior, 0, [['waiter', 11.2, 10.6], ['dress', 2.2, 8.5]]);
+  put(plan, 0, [['padel', 1.3, 15.4], ['couple', 11.1, 15.75]]);
+  put(plan, DECK, [['coffee', -4.9, 10.9]]);
+  put(rooms, 0, [['coffee', 7.75, 10.9]]);
+}
+
+// A few pine needles and dry leaves where the wind leaves them: along walls and steps, in corners.
+function strewn(plan, upper, approach) {
+  const decks = litter();
+  decks.along([4.5, 12.9], [.3, 12.9], 0, .3); decks.along([16.4, 12.9], [6.8, 12.9], 0, .2); decks.along([5.4, 17.28], [16.4, 17.28], 0, .28);
+  decks.over(0, 13, 5, 16.3, 0, .15); decks.over(6.6, 13.1, 16.4, 17.3, 0, .12);
+  decks.along([-2, 14.6], [-2, 6.7], DECK, .45); decks.along([-.03, 14.6], [-.03, 8.2], 0, .25);
+  decks.over(-6.6, 6.6, -1.9, 14.7, DECK, .12); decks.over(-13, 7.8, -6.4, 14.6, DECK, .35);
+  decks.over(7.3, 3.1, 10.6, 5.1, 0, .25);
+  decks.into(plan);
+  const ground = litter();
+  ground.along([4.9, 16.7], [.1, 16.7], -.24, .5); ground.along([16.4, 17.43], [5.3, 17.43], -.24, .45); ground.along([-1.7, 16.36], [-6.4, 16.36], -.24, .35);
+  ground.over(0, 17.5, 16.8, 21.7, -.24, .1); ground.over(-7.5, 16.4, 0, 19, -.24, .16);
+  ground.into(approach);
+  const high = litter();
+  high.ring(FLOORS.r1.rooms.find(r => r.id === 'terrasse').poly, 0, .11, .3);
+  high.into(upper);
 }
 
 export function buildProject(props, groundAt, gate) {
@@ -1063,7 +1484,11 @@ export function buildProject(props, groundAt, gate) {
   const upRoof = group(upper), upperInterior = group(upper);
   const footprint = RDC_FOOT;
   slab(plan, m.concrete, footprint, -.039, .215);
-  slab(plan, m.tile, footprint, 0, .039);
+  // Large grey tiles in the public rooms, pale ones in the wet rooms.
+  slab(plan, m.floor, footprint, 0, .039);
+  for (const id of ['pmr', 'vestF', 'vestH', 'douchesF', 'douchesH'])
+    slab(plan, m.tile, FLOORS.rdc.rooms.find(o => o.id === id).poly, .003, .012);
+  slab(plan, m.rubble, FLOORS.rdc.chimney, 1.02, 1.02);
   // Split the upstairs slab around the existing stair. The landing is continuous.
   const hole = [[14.9, 3.812], [14.9, 7.42], [15.895, 7.42], [15.895, 3.812]];
   const shape = new THREE.Shape(R1_FOOT.map(([x, z]) => new THREE.Vector2(x, -z)));
@@ -1071,6 +1496,10 @@ export function buildProject(props, groundAt, gate) {
   const floor = new THREE.ExtrudeGeometry(shape, { depth: .161, bevelEnabled: false });
   floor.rotateX(-turn);
   add(upper, mapUV(floor, 0, -.161, 0), m.vinyl, 0, -.161, 0);
+  // Plain white ceiling below it, over the reception and the kitchen.
+  const ceiling = new THREE.ExtrudeGeometry(shape, { depth: .014, bevelEnabled: false });
+  ceiling.rotateX(-turn);
+  add(upper, mapUV(ceiling, 0, -.175, 0), m.paper, 0, -.175, 0);
   for (const room of FLOORS.r1.rooms) {
     if (room.id === 'balcon1' || room.id === 'balcon2') slab(upper, m.deck, room.poly, .004, .012);
     if (room.id === 'perso') slab(upper, m.tile, room.poly, .004, .012);
@@ -1078,28 +1507,51 @@ export function buildProject(props, groundAt, gate) {
   walls(plan, roofsGroup, m, 'rdc');
   walls(upper, upRoof, m, 'r1');
   roofs(roofsGroup, upRoof, m);
+  // Solid head over the balcony opening.
+  box(upRoof, m.concrete, 5.215, 2.17, 10.668, .28, .74, 4.29);
+  for (const [x, z, u, v, t] of FLOORS.rdc.porch) {
+    infill(plan, m.stone, [x, z], [u, v], t, -.26, () => 1.02);
+    infill(roofsGroup, m.stone, [x, z], [u, v], t, 1.02, soffit);
+  }
   salon(interior, m, props);
   changing(interior, m);
+  // Stair handrail on its wall brackets. It leaves with the walls above 1 m in the cutaway.
+  line(roofsGroup, m.steel, [15.82, 1, 7.435], [15.82, 4.025, 3.149], .021);
+  for (const t of [.08, .5, .92]) { const y = 1 + 3.025 * t, z = 7.435 - 4.286 * t; line(roofsGroup, m.steel, [15.82, y - .02, z], [15.89, y - .06, z], .008); }
   kitchen(interior, m);
   upstairs(upperInterior, m);
   upperDeck(upper, m);
-  // Maquette includes the upper balcony but excludes plants and site work.
-  function markBuilding(o) {
-    if (o.userData.planting) return;
-    if (o.isMesh) o.userData.building = true;
-    o.children.forEach(markBuilding);
-  }
-  markBuilding(plan);
+  const tools = { add, box, disc, line, group, monitor };
+  roomDetails(interior, upperInterior, m, tools);
   // Cover the photographic footprint of the old terrace and forecourt.
-  slab(plan, m.asphalt, [[16.6, 12.86], [17.1, 20.7], [1, 21.56], [-8, 19.4], [-20.39, 16.91], [-20.39, 11.13], [-12.77, 12.8], [.3, 12.8]], -.245, .045);
+  const approach = group(plan);
+  const soil = (x, z) => groundAt(PLAN_ORIGIN.x + z, PLAN_ORIGIN.z - x) - FINISH;
+  const drive = bed([[16.75, 12.86], [17.25, 21.9], [1, 21.9], [-8, 19.4], [-20.39, 16.91], [-20.39, 11.13], [-12.77, 12.8], [.3, 12.8]], { top: -.245, ground: soil, reach: .5 });
+  { // no worn edge where the walk to the courts opens into the drive
+    const at = drive.attributes.position, soft = drive.attributes.soft;
+    for (let i = 0; i < at.count; i++) soft.setX(i, soft.getX(i) * (1 - THREE.MathUtils.smoothstep(tarmacAt(PLAN_ORIGIN.x + at.getZ(i), PLAN_ORIGIN.z - at.getX(i)), .1, .45)));
+  }
+  loose(approach, drive, m.asphalt, .2);
   const gardenCrown = group(root);
   landscape(root, groundAt, m, box, line, disc, add, gardenCrown, gate);
   // The ivy uses site coordinates. Keep its world transform when lifting
   // the upper portion of the façade for the ground-floor plan.
   roofsGroup.attach(gardenCrown);
   terrace(plan, roofsGroup, m);
-  lane(plan, roofsGroup, m);
+  lane(plan, roofsGroup, m, soil);
   parking(plan, m, props);
-  kiosk(plan, m, groundAt(35.42, 40) - FINISH);
+  gateway(approach, m);
+  boules(plan, m, soil);
+  kiosk(plan, m, groundAt(35.42, 40) - FINISH, soil);
+  outside(plan, roofsGroup, upper, m, tools, approach);
+  strewn(plan, upper, approach);
+  // Maquette keeps the colours of every space on the list, furniture and pots included (Jules).
+  // The drive, the gate and the rest of the site turn to paper.
+  (function mark(o) {
+    if (o === approach) return;
+    if (o.isMesh) o.userData.building = true;
+    o.children.forEach(mark);
+  })(plan);
+  people(plan, interior, upperInterior);
   return { root, roofs: roofsGroup, interior, upper, upRoof, upperInterior, glass: m.glass };
 }

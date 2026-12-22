@@ -1,95 +1,109 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CLUB, CLEAR_RECTS } from './config.js';
+import { CLUB } from './config.js';
+import { TREES } from './trees.js';
+import { addSight } from './sight.js';
 
-// Mediterranean umbrella pines (pin parasol). A slender bark-textured trunk forks near the top
-// into thin limbs that carry a broad, flat crown. The crown is a dark core lens wrapped in
-// alpha-tested cards of real pine-needle tufts (built from Poly Haven's pine twig scan), lit
-// with crown-centred normals so it shades like a soft volume rather than a set of flat planes.
+// Aleppo pines (Pinus halepensis), modelled on the ones in the site photos (IMG_0989 to 0991).
+// A tall grey trunk, bare for its lower half, leans a little and forks into two or three rising
+// leaders. Thin limbs carry separate, rounded clouds of fine light-green needles with sky between
+// them, never one solid ball. Everything is built in metres, for a tree of radius R and height H.
 
 let s = 11;
 const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
-const CORE = new THREE.Color(0x15240f), CORE_TOP = new THREE.Color(0x1d3015);
+const span = (a, b) => a + rnd() * (b - a);
+const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+const { clamp, smoothstep } = THREE.MathUtils;
 
-// ---------- needle tuft texture (canvas, from two scanned twig sprites) ----------
-function loadImg(src, tries = 3) {
-  return new Promise((res, rej) => {
-    const i = new Image();
-    i.onload = () => res(i);
-    i.onerror = () => (tries > 1 ? setTimeout(() => loadImg(src, tries - 1).then(res, rej), 400) : rej(new Error('image ' + src)));
-    i.src = src;
-  });
-}
-// Fallback twig if the scan cannot be fetched: a stem with fanned needle strokes.
-function drawnTwig() {
-  const c = document.createElement('canvas');
-  c.width = 128; c.height = 256;
-  const g = c.getContext('2d');
-  g.strokeStyle = '#4f6b2e'; g.lineWidth = 1.6;
-  for (let y = 250; y > 10; y -= 5) {
-    const w = 40 * Math.sin((y / 256) * Math.PI);
-    g.beginPath(); g.moveTo(64, y); g.lineTo(64 - w, y - 18); g.moveTo(64, y); g.lineTo(64 + w, y - 18); g.stroke();
-  }
-  return c;
-}
-async function tuftTexture() {
-  const [a, b] = await Promise.all([loadImg('assets/pine/twig1.png'), loadImg('assets/pine/twig2.png')])
-    .catch((e) => { console.warn('pine twigs', e); const t = drawnTwig(); return [t, t]; });
-  const S = 512, cv = document.createElement('canvas');
-  cv.width = cv.height = S;
-  const g = cv.getContext('2d');
-  g.translate(S / 2, S / 2);
-  // a dense rosette: long twigs radiating from the centre, shorter ones layered on top
-  for (let pass = 0; pass < 3; pass++) {
-    const n = [26, 22, 16][pass], L = [1, 0.67, 0.38][pass];
+const R = 4.2, H = 13.2, KINDS = 7;
+
+// ---------- foliage: a 2 x 2 sheet of sprays, drawn needle by needle ----------
+// Top row: branchlets seen from the side, growing up from the bottom edge. Bottom row: the end of
+// a branch seen face on. Each tuft is a burst of thin needles, dark at the back, bright in front.
+const SHEET = 1024, CELL = SHEET / 2;
+function needleSheet() {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = SHEET;
+  const g = cv.getContext('2d', { willReadFrequently: true });
+  g.lineCap = 'round';
+  const tuft = (x, y, dir, fan, len, light) => {
+    const n = fan > 3 ? 46 : 34;
     for (let i = 0; i < n; i++) {
-      const img = rnd() < 0.55 ? a : b;
-      const ang = (i / n) * Math.PI * 2 + rnd() * 0.5 + pass;
-      const len = (S / 2) * L * (0.75 + rnd() * 0.25);
-      const w = len * (img.width / img.height) * (0.64 + rnd() * 0.32);
-      g.save();
-      g.rotate(ang);
-      g.drawImage(img, -w / 2, -len, w, len);
-      g.restore();
+      const a = dir + (rnd() + rnd() - 1) * fan, l = len * span(.5, 1.08), k = clamp(light + span(-.17, .17), 0, 1);
+      const bend = span(-.16, .16);
+      g.strokeStyle = `rgb(${Math.round(30 + 106 * k)},${Math.round(48 + 97 * k)},${Math.round(22 + 41 * k)})`;
+      g.lineWidth = span(1.3, 2.1);
+      g.beginPath(); g.moveTo(x, y);
+      g.quadraticCurveTo(x + Math.cos(a) * l * .55, y + Math.sin(a) * l * .55, x + Math.cos(a + bend) * l, y + Math.sin(a + bend) * l);
+      g.stroke();
     }
+  };
+  const twig = (x0, y0, x1, y1, w) => {
+    g.strokeStyle = '#5b4c3a'; g.lineWidth = w;
+    g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
+  };
+  for (let cell = 0; cell < 4; cell++) {
+    g.save();
+    g.beginPath(); g.rect((cell % 2) * CELL + 3, Math.floor(cell / 2) * CELL + 3, CELL - 6, CELL - 6); g.clip();
+    g.translate((cell % 2) * CELL, Math.floor(cell / 2) * CELL);
+    const tufts = [];
+    if (cell < 2) {
+      twig(256, 512, 256 + span(-20, 20), 250, 6);
+      for (let i = 0; i < 38; i++) {
+        const t = rnd(), a = -Math.PI / 2 + span(-1.12, 1.12) * (1 - .35 * t);
+        const l = span(110, 385) * (1 - .22 * Math.abs(a + Math.PI / 2));
+        const x = 256 + Math.cos(a) * l * 1.06, y = 470 + Math.sin(a) * l;
+        tufts.push([x, y, a + span(-.3, .3), .82, l / 385]);
+        if (i % 3 === 0) twig(256, 460 - 120 * t, x, y, 2.6);
+      }
+    } else {
+      for (let i = 0; i < 42; i++) {
+        const a = rnd() * 6.283, d = Math.sqrt(rnd()) * 186 * (1 + .13 * Math.sin(a * 5 + cell));
+        tufts.push([256 + Math.cos(a) * d, 256 + Math.sin(a) * d, a, d < 90 ? 3.2 : 1.15, .38 + .5 * rnd()]);
+      }
+    }
+    tufts.sort((a, b) => a[4] - b[4]);
+    tufts.forEach(([x, y, a, fan, k], i) => tuft(x, y, a, fan, span(62, 104), .04 + .8 * (i / tufts.length) * (.55 + .45 * k)));
+    g.restore();
   }
-  // push the scan's dry tones toward Mediterranean pine green; darker at the base of the tuft
-  g.globalCompositeOperation = 'source-atop';
-  g.fillStyle = 'rgba(57,109,62,0.35)';
-  g.fillRect(-S / 2, -S / 2, S, S);
-  const rg = g.createRadialGradient(0, 0, 0, 0, 0, S / 2);
-  rg.addColorStop(0, 'rgba(10,22,8,0.32)');
-  rg.addColorStop(0.55, 'rgba(10,22,8,0.12)');
-  rg.addColorStop(1, 'rgba(156,179,118,0.14)');
-  g.fillStyle = rg;
-  g.fillRect(-S / 2, -S / 2, S, S);
-  const t = new THREE.CanvasTexture(cv);
+  // Clear pixels keep the needle green, so the smaller mip levels do not darken at the edges.
+  const px = g.getImageData(0, 0, SHEET, SHEET).data;
+  for (let i = 0; i < px.length; i += 4) if (px[i + 3] < 24) { px[i] = 70; px[i + 1] = 90; px[i + 2] = 38; }
+  const t = new THREE.DataTexture(new Uint8Array(px.buffer), SHEET, SHEET, THREE.RGBAFormat);
   t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
+  t.generateMipmaps = true;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.magFilter = THREE.LinearFilter;
+  t.anisotropy = 8;
+  t.needsUpdate = true;
   return t;
 }
 
-// ---------- geometry ----------
-function taperedTube(points, r0, r1, radial = 7, vScale = 8) {
-  const curve = new THREE.CatmullRomCurve3(points);
-  const seg = 10, len = curve.getLength();
-  const frames = curve.computeFrenetFrames(seg, false);
-  const pos = [], nor = [], uv = [], col = [], idx = [];
+// ---------- wood ----------
+function limb(points, radii, radial, seg) {
+  const curve = new THREE.CatmullRomCurve3(points, false, 'centripetal');
+  const len = curve.getLength(), frames = curve.computeFrenetFrames(seg, false);
+  const pos = [], nor = [], uv = [], col = [], idx = [], n = V();
+  const wraps = Math.max(1, Math.round(radii[0] * 6.283 / .8));
   for (let i = 0; i <= seg; i++) {
-    const t = i / seg, p = curve.getPointAt(t), r = THREE.MathUtils.lerp(r0, r1, t);
+    const t = i / seg, p = curve.getPointAt(t), f = t * (radii.length - 1), j = Math.min(radii.length - 2, Math.floor(f));
+    const r = radii[j] + (radii[j + 1] - radii[j]) * (f - j);
     for (let k = 0; k <= radial; k++) {
       const a = (k / radial) * Math.PI * 2;
-      const n = frames.normals[i].clone().multiplyScalar(Math.cos(a)).add(frames.binormals[i].clone().multiplyScalar(Math.sin(a)));
-      pos.push(p.x + n.x * r, p.y + n.y * r, p.z + n.z * r);
+      n.copy(frames.normals[i]).multiplyScalar(Math.cos(a)).addScaledVector(frames.binormals[i], Math.sin(a));
+      const knot = 1 + (k % radial ? .055 * Math.sin(a * 3 + p.y * 1.9) : 0) * (radial > 6 ? 1 : 0);
+      pos.push(p.x + n.x * r * knot, p.y + n.y * r * knot, p.z + n.z * r * knot);
       nor.push(n.x, n.y, n.z);
-      uv.push(k / radial, t * len * vScale);
-      col.push(1, 1, 1);
+      uv.push((k / radial) * wraps, t * len / .8);
+      // higher limbs are smoother and paler, and shaded by the crown
+      const c = clamp(1.04 - .3 * smoothstep(p.y, H * .55, H), .5, 1.1);
+      col.push(c, c * .985, c * .97);
     }
   }
   const row = radial + 1;
   for (let i = 0; i < seg; i++) for (let k = 0; k < radial; k++) {
-    const a = i * row + k, b = a + 1, c = a + row, d = c + 1;
-    idx.push(a, b, c, b, d, c);
+    const a = i * row + k, b = a + row;
+    idx.push(a, a + 1, b, a + 1, b + 1, b);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -97,215 +111,233 @@ function taperedTube(points, r0, r1, radial = 7, vScale = 8) {
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   g.setIndex(idx);
-  return g.toNonIndexed();
+  return { g, curve };
 }
 
-function lens(cx, cy, cz, R, th, sq = 1) {
-  const g = new THREE.IcosahedronGeometry(1, 3);
+// ---------- needles ----------
+const _u = V(), _v = V(), _n = V(), _q = V(), _w = V();
+// One spray: a quad from p along `up`, facing `n`, gently cupped along its middle.
+function spray(out, p, up, n, size, cell, cloud, tree, ao) {
+  _v.copy(up).normalize();
+  _u.crossVectors(_v, n).normalize();
+  _n.crossVectors(_u, _v).normalize();
+  const face = cell > 1, base = out.pos.length / 3, warm = span(-.07, .1);
+  const cu = (cell % 2) * .5, cv = Math.floor(cell / 2) * .5;
+  for (let j = 0; j < 2; j++) for (let i = 0; i < 3; i++) {
+    const a = (i - 1) * .5, b = face ? j - .5 : j;
+    _q.copy(p).addScaledVector(_u, a * size).addScaledVector(_v, b * size).addScaledVector(_n, i === 1 ? size * .13 : 0);
+    out.pos.push(_q.x, _q.y, _q.z);
+    // Light wraps round each cloud first, and round the whole tree a little.
+    _w.copy(_q).sub(cloud).normalize().multiplyScalar(.78).addScaledVector(_u.clone().copy(_q).sub(tree).normalize(), .3);
+    _w.y += .16; _w.normalize();
+    _u.crossVectors(_v, n).normalize();
+    out.nor.push(_w.x, _w.y, _w.z);
+    out.uv.push(cu + i * .25, cv + (1 - j) * .5);
+    const k = ao * (.46 + .6 * smoothstep(_w.y, -.6, .85));
+    out.col.push(k * (1 + warm), k, k * (1 - warm));
+  }
+  for (const i of [0, 1]) out.idx.push(base + i, base + i + 1, base + i + 3, base + i + 1, base + i + 4, base + i + 3);
+}
+
+// The shaded inside of a cloud: keeps it from reading as a hollow shell.
+function heart(c, a, b) {
+  const g = new THREE.IcosahedronGeometry(1, 1);
   g.deleteAttribute('uv');
-  const p = g.attributes.position, ph = rnd() * 10;
+  const p = g.attributes.position, col = [];
   for (let k = 0; k < p.count; k++) {
-    const x = p.getX(k), y = p.getY(k), z = p.getZ(k);
-    const n = 1 + 0.12 * Math.sin(x * 5 + ph) * Math.sin(z * 4.4 + ph);
-    p.setXYZ(k, cx + x * R * n, cy + (y < 0 ? y * 0.35 : y) * th, cz + z * R * n * sq);
+    const x = p.getX(k), y = p.getY(k), z = p.getZ(k), n = 1 + .2 * Math.sin(x * 4.7 + c.x * 9) * Math.cos(z * 5.1 + c.z * 7 + y * 3);
+    p.setXYZ(k, c.x + x * a * n, c.y + y * b * n, c.z + z * a * n);
+    const l = .72 + .5 * Math.max(0, y);
+    col.push(.034 * l, .047 * l, .019 * l);
   }
   g.computeVertexNormals();
-  const col = [];
-  for (let k = 0; k < p.count; k++) {
-    const c = CORE.clone().lerp(CORE_TOP, Math.max(0, g.attributes.normal.getY(k)));
-    col.push(c.r, c.g, c.b);
-  }
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   return g;
 }
 
-// One needle card: a quad centred at p, facing n, with crown-centred normals and baked occlusion.
-const _u = new THREE.Vector3(), _v = new THREE.Vector3(), _w = new THREE.Vector3(), _q = new THREE.Vector3();
-function card(out, p, n, size, centre, ao) {
-  _u.set(0, 1, 0);
-  if (Math.abs(n.y) > 0.9) _u.set(1, 0, 0);
-  _u.cross(n).normalize();
-  _v.copy(n).cross(_u).normalize();
-  _u.applyAxisAngle(n, rnd() * Math.PI * 2);
-  _v.copy(n).cross(_u).normalize();
-  const hue = Math.sin(p.z * 153 + p.x * 74);
-  const h = size / 2, base = out.pos.length / 3;
-  const corners = [[-1, -1, 0, 0], [1, -1, 1, 0], [1, 1, 1, 1], [-1, 1, 0, 1]];
-  for (const [a, b, uu, vv] of corners) {
-    _q.copy(p).addScaledVector(_u, a * h).addScaledVector(_v, b * h);
-    out.pos.push(_q.x, _q.y, _q.z);
-    _w.copy(_q).sub(centre).normalize().lerp(n, 0.35).add(new THREE.Vector3(0, 0.25, 0)).normalize();
-    out.nor.push(_w.x, _w.y, _w.z);
-    out.uv.push(uu, vv);
-    const rim = ao * (.91 + b * .21);
-    out.col.push(rim * (.93 + hue * .11), rim, rim * (1.08 - hue * .15));
-  }
-  // Fold each spray over a raised centre. Straight, horizontal cards
-  // otherwise read as shelves from the height of the pergola.
-  _q.copy(p).addScaledVector(n, .38 * h);
-  out.pos.push(_q.x, _q.y, _q.z);
-  out.uv.push(.5, .5);
-  _w.copy(p).sub(centre).normalize().lerp(n, .19).normalize();
-  out.nor.push(_w.x, _w.y, _w.z);
-  out.col.push(.85 * ao, ao, .98 * ao);
-  for (let i = 0; i < 4; i++) out.idx.push(base + i, base + (i + 1) % 4, base + 4);
-}
+function pine() {
+  const wood = [], hearts = [], out = { pos: [], nor: [], uv: [], col: [], idx: [] };
+  const lean = rnd() * 6.283, tilt = span(.3, 1.35), fork = H * span(.4, .55), r0 = span(.18, .245);
+  const at = (t, sway) => V(Math.cos(lean) * tilt * t * t + Math.cos(lean + 1.7) * sway, fork * t, Math.sin(lean) * tilt * t * t + Math.sin(lean + 1.7) * sway);
+  const crotch = at(1, 0);
+  const trunk = limb([V(0, -.5, 0), at(.02, 0), at(.35, span(.05, .2)), at(.7, span(-.17, .1)), crotch],
+    [r0 * 1.5, r0 * 1.08, r0, r0 * .93, r0 * .86, r0 * .8], 10, 12);
+  wood.push(trunk.g);
 
-// Proportions from the reference photo (unit height): a slender, slightly curved bare trunk
-// to ~0.6, a fan of thin limbs rising into a wide, flat-bottomed, softly domed crown.
-function pineVariant() {
-  const bend = new THREE.Vector3((rnd() - 0.5) * 0.14, 0, (rnd() - 0.5) * 0.14);
-  const fork = 0.44 + rnd() * 0.16;
-  const pts = [0, 0.2, 0.4, fork].map((t, i) => new THREE.Vector3(
-    bend.x * Math.sin(t * 2.6) + (i ? (rnd() - 0.5) * 0.012 : 0), t,
-    bend.z * Math.sin(t * 2.6) + (i ? (rnd() - 0.5) * 0.012 : 0)));
-  const wood = [taperedTube(pts, 0.02, 0.012, 9)];
-  const top = pts[pts.length - 1];
-  const R = 0.29 + rnd() * 0.08;          // crown radius
-  const yb = fork + 0.19 + rnd() * 0.058;  // crown underside
-  const th = 0.148 + rnd() * 0.067;         // crown thickness at the centre
-  const cx = top.x + (rnd() - 0.5) * 0.04, cz = top.z + (rnd() - 0.5) * 0.04;
-  const limbs = 6 + Math.floor(rnd() * 4);
-  for (let i = 0; i < limbs; i++) {
-    const a = (i / limbs) * Math.PI * 2 + rnd() * 0.6;
-    const k = i < 2 ? 0.75 + rnd() * 0.15 : 1;
-    const start = pts[2].clone().lerp(top, k);
-    const reach = R * (0.5 + rnd() * 0.35);
-    const end = new THREE.Vector3(cx + Math.cos(a) * reach, yb + 0.03, cz + Math.sin(a) * reach);
-    const mid = start.clone().lerp(end, 0.45).add(new THREE.Vector3(0, 0.06, 0));
-    wood.push(taperedTube([start, mid, end], 0.009, 0.003, 5, 16));
-  }
-
-  // dark core so the crown reads as dense, with sky only at the ragged rim
-  const core = lens(cx, yb + th * 0.3, cz, R * 0.62, th * 0.6, 0.92 + rnd() * 0.1);
-
-  // needle cards: clumps over a lens (flat underside, gentle dome), drooping a little at the rim
-  const out = { pos: [], nor: [], uv: [], col: [], idx: [] };
-  const centre = new THREE.Vector3(cx, yb + th * 0.2, cz);
-  const viPhase = bend.x * 80;
-  const n = 70 + Math.floor(rnd() * 20);
-  const p = new THREE.Vector3(), nn = new THREE.Vector3();
+  // The leaders.
+  const leaders = [], n = rnd() < .45 ? 3 : 2, turn = rnd() * 6.283;
   for (let i = 0; i < n; i++) {
-    const a = rnd() * Math.PI * 2, d = Math.pow(rnd(), 0.42) * R * 1.02;
-    const u = d / R, dome = Math.sqrt(Math.max(0, 1 - u * u));
-    const r = 0.055 + rnd() * 0.04;
-    const tuft = .063 * Math.sin(a * 4 + viPhase) * u + .024 * Math.cos(a * 7 - viPhase);
-    const yTop = yb + tuft + dome * th * (0.75 + rnd() * 0.35) - (u > 0.85 ? rnd() * 0.04 : 0);
-    // a top card, plus a tilted card or two hanging below it to fill the side silhouette
-    const layers = u > 0.6 ? 3 : 2;
-    for (let L = 0; L < layers; L++) {
-      const y = yTop - L * th * (0.28 + rnd() * 0.12);
-      const az = a + L * .119, reach = d * (1 + .09 * Math.sin(i + 3 * L));
-      p.set(cx + Math.cos(az) * reach, y, cz + Math.sin(az) * reach);
-      const tilt = L === 0 ? .33 + rnd() * .88 : .71 + rnd() * .98;
-      const yaw = a + (rnd() - 0.5) * 0.8;
-      nn.set(Math.sin(tilt) * Math.cos(yaw), Math.cos(tilt), Math.sin(tilt) * Math.sin(yaw)).normalize();
-      const height01 = THREE.MathUtils.clamp((y - yb) / th, 0, 1);
-      const ao = (0.58 + 0.42 * height01) * (0.82 + 0.18 * u) * (0.9 + rnd() * 0.2);
-      card(out, p, nn, r * (2.12 + rnd() * 1.18) * (L ? .91 : 1), centre, Math.min(1.1, ao));
+    const a = turn + (i / n) * 6.283 + span(-.35, .35), reach = R * (i ? span(.28, .46) : span(.06, .2)), top = H * (i ? span(.72, .84) : span(.84, .9));
+    const tip = V(crotch.x * .75 + Math.cos(a) * reach, top, crotch.z * .75 + Math.sin(a) * reach);
+    const mid = crotch.clone().lerp(tip, .42); mid.x += Math.cos(a) * reach * .16; mid.z += Math.sin(a) * reach * .16;
+    const from = trunk.curve.getPointAt(.965);
+    const l = limb([from, mid, tip], [r0 * (i ? .52 : .68), r0 * .42, r0 * .17], 7, 8);
+    wood.push(l.g); leaders.push(l.curve);
+  }
+
+  // The clouds: a few low and wide, most at mid height, a loose cap on top.
+  const clouds = [], count = 12 + Math.floor(rnd() * 4), cx = crotch.x * .75, cz = crotch.z * .75;
+  let a = rnd() * 6.283;
+  for (let i = 0; i < count; i++) {
+    const t = i / (count - 1);
+    a += 2.4 + span(-.3, .3);
+    const reach = R * (t < .3 ? span(.56, .8) : t < .72 ? span(.4, .74) : span(0, .38));
+    const y = H * (t < .3 ? span(.56, .67) : t < .72 ? span(.68, .82) : span(.85, .94));
+    const w = R * (t < .3 ? span(.23, .31) : t < .72 ? span(.27, .37) : span(.27, .35));
+    const c = V(cx + Math.cos(a) * reach, y, cz + Math.sin(a) * reach);
+    clouds.push({ c, w, h: w * span(.4, .56), arm: true });
+    for (let k = rnd() < .6 ? 2 : 1; k > 0; k--) {
+      const b = a + span(-1.5, 1.5), f = span(.42, .62);
+      clouds.push({ c: V(c.x + Math.cos(b) * w * .86, c.y + w * span(-.24, .3), c.z + Math.sin(b) * w * .86), w: w * f, h: w * f * span(.5, .72) });
+    }
+  }
+  const tree = V(cx, H * .64, cz), d = V(), up = V(), face = V(), p = V();
+  for (const { c, w, h, arm } of clouds) {
+    const stretch = span(.78, 1.24), turnC = rnd() * 3.14, slope = V(span(-.3, .3), 0, span(-.3, .3));
+    // Its limb leaves the nearest leader well below the cloud and curves up into it.
+    if (arm) {
+    let best = null, bd = 1e9;
+    for (const l of leaders) for (let k = .04; k < .95; k += .07) {
+      const q = l.getPointAt(k), drop = c.y - q.y, flat = Math.hypot(c.x - q.x, c.z - q.z);
+      const cost = Math.abs(drop - flat * .55 - .35) + flat * .55;
+      if (drop > 0 && cost < bd) { bd = cost; best = q; }
+    }
+    best ??= crotch;
+    const end = c.clone(); end.y -= h * .3;
+    const mid = best.clone().lerp(end, .55); mid.y -= .22 * Math.hypot(end.x - best.x, end.z - best.z) * span(.5, 1.1);
+    const thick = clamp(best.distanceTo(end) * .021, .03, .075);
+    wood.push(limb([best, mid, end], [thick, thick * .7, thick * .3], 5, 6).g);
+    for (let k = 0; k < 3; k++) { // and divides inside it
+      const b = rnd() * 6.283;
+      const tip = V(c.x + Math.cos(b) * w * .7, c.y + h * span(-.1, .45), c.z + Math.sin(b) * w * .7);
+      const from = mid.clone().lerp(end, span(.3, .8));
+      wood.push(limb([from, from.clone().lerp(tip, .5).add(V(0, -.07, 0)), tip], [thick * .5, thick * .33, .008], 3, 3).g);
+    }
+    }
+    hearts.push(heart(V(c.x, c.y + h * .12, c.z), w * .44, h * .34));
+    const deep = .8 + .2 * smoothstep(Math.hypot(c.x - cx, c.z - cz) / R + (c.y / H - .6), .2, .8);
+    const N = Math.round(10 + 23 * w);
+    for (let i = 0; i < N; i++) {
+      const y = 1 - 1.74 * (i + .5) / N, q = Math.sqrt(1 - y * y), b = i * 2.39996 + c.x * 5;
+      d.set(Math.cos(b) * q, y, Math.sin(b) * q);
+      const lump = (1 + .2 * Math.sin(b * 3 + c.z * 4) * q) * (Math.cos(2 * (b - turnC)) > 0 ? stretch : 1 / stretch);
+      const sag = (d.x * slope.x + d.z * slope.z) * w * .84;
+      const ao = deep * (.8 + .24 * (y * .5 + .5)) * span(.9, 1.12);
+      if (i % 5 < 2) { // face on: fills the surface
+        p.set(c.x + d.x * w * .84 * lump, c.y + d.y * h * .88 + sag, c.z + d.z * w * .84 * lump);
+        face.copy(d).add(V(span(-.4, .4), span(-.1, .5), span(-.4, .4))).normalize();
+        up.set(rnd() - .5, rnd() - .5, rnd() - .5).cross(face).normalize();
+        spray(out, p, up, face, span(.8, 1.1) * (.6 + .4 * w), 2 + Math.floor(rnd() * 2), c, tree, ao);
+      } else { // side on: grows outward and makes the feathery edge
+        p.set(c.x + d.x * w * .42 * lump, c.y + d.y * h * .32 + sag * .5, c.z + d.z * w * .42 * lump);
+        up.copy(d); up.y = up.y * .62 + .3; up.normalize();
+        face.set(rnd() - .5, rnd() - .5, rnd() - .5).cross(up).normalize();
+        spray(out, p, up, face, span(.95, 1.4) * (.45 + .45 * w), Math.floor(rnd() * 2), c, tree, ao);
+      }
     }
   }
   const leaves = new THREE.BufferGeometry();
-  leaves.setAttribute('position', new THREE.Float32BufferAttribute(out.pos, 3));
-  leaves.setAttribute('normal', new THREE.Float32BufferAttribute(out.nor, 3));
-  leaves.setAttribute('uv', new THREE.Float32BufferAttribute(out.uv, 2));
-  leaves.setAttribute('color', new THREE.Float32BufferAttribute(out.col, 3));
+  for (const [k, size] of [['pos', 3], ['nor', 3], ['uv', 2], ['col', 3]]) {
+    leaves.setAttribute({ pos: 'position', nor: 'normal', uv: 'uv', col: 'color' }[k], new THREE.Float32BufferAttribute(out[k], size));
+  }
   leaves.setIndex(out.idx);
-  return { wood: mergeGeometries(wood), core, leaves };
+  return { wood: mergeGeometries(wood), core: mergeGeometries(hearts), leaves };
 }
 
-// Dither trees away when the camera is inside them (relies on reveal.js's world-position varying).
+// Dither trees away when the camera is inside them, when they hide the club house from close by, and at the far end of the haze (relies on reveal.js's world-position varying).
 const FADE = `#include <clipping_planes_fragment>
   { float cd = distance(vRevealW, cameraPosition);
-    float k = smoothstep(2.8, 6.6, cd);
-    if (k < 1.0 && fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) > k) discard; }`;
+    float k = smoothstep(1.6, 4.2, cd) * seen(vRevealW, 26., 38.);
+    #ifdef USE_FOG // far trees dissolve into the haze, or they stand pale against the blue sky
+      k *= 1. - smoothstep(.6, .95, (vFogDepth - fogNear) / (fogFar - fogNear));
+    #endif
+    if (k < 1.0 && grain() > k) discard; }`;
+// Haze over distant crowns takes the blue-grey of the sky behind them; the Maquette keeps its paper tone.
+const HAZE = `#ifdef USE_FOG
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor * mix(vec3(.58, .68, .74), vec3(1.), maquette), smoothstep(fogNear, fogFar, vFogDepth));
+  #endif`;
 function fading(mat, key, extra) {
   mat.onBeforeCompile = (sh) => {
-    sh.fragmentShader = sh.fragmentShader.replace('#include <clipping_planes_fragment>', FADE);
+    addSight(sh);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <clipping_planes_fragment>', FADE).replace('#include <fog_fragment>', HAZE);
     extra?.(sh);
   };
   mat.customProgramCacheKey = () => key;
   return mat;
 }
 
-export async function buildPines(img, { minX, minZ, W, D, heightAt, avoid = () => false }) {
-  // Sample the orthophoto: canopy is dark and textured; sea, roofs, courts and roads are not.
-  const S = img.width;
-  const cv = document.createElement('canvas');
-  cv.width = cv.height = S;
-  const ctx = cv.getContext('2d', { willReadFrequently: true });
-  ctx.drawImage(img, 0, 0);
-  const data = ctx.getImageData(0, 0, S, S).data;
-  const spots = [];
-  const step = 5.4;
-  const cx = CLUB.x + 5, cz = CLUB.z + 10;
-  for (let zz = minZ + 4; zz < minZ + D - 4; zz += step) for (let x = minX + 4; x < minX + W - 4; x += step) {
-    const jx = x + (rnd() - 0.5) * step, jz = zz + (rnd() - 0.5) * step;
-    if (Math.hypot(jx - cx, jz - cz) > 175) continue;
-    const lx = jx - CLUB.x, lz = jz - CLUB.z;
-    if (CLEAR_RECTS.some(([a, b, c, d]) => lx > a && lx < c && lz > b && lz < d)) continue;
-    if (avoid(jx, jz)) continue;
-    const i = Math.round(((jx - minX) / W) * (S - 1)), j = Math.round(((jz - minZ) / D) * (S - 1));
-    let r = 0, g = 0, b = 0, l2 = 0, n = 0;
-    for (let v = -3; v <= 3; v++) for (let u = -3; u <= 3; u++) {
-      const k = (Math.min(S - 1, Math.max(0, j + v)) * S + Math.min(S - 1, Math.max(0, i + u))) * 4;
-      const L = 0.3 * data[k] + 0.59 * data[k + 1] + 0.11 * data[k + 2];
-      r += data[k]; g += data[k + 1]; b += data[k + 2]; l2 += L * L; n++;
-    }
-    r /= n; g /= n; b /= n;
-    const L = 0.3 * r + 0.59 * g + 0.11 * b, sd = Math.sqrt(Math.max(0, l2 / n - L * L));
-    if (!(b < g * 1.22 && b < r * 1.3 && L > 24 && L < 88 && sd > 11)) continue;
-    if (rnd() < 0.5 || heightAt(jx, jz) < 0.6) continue;
-    spots.push([jx, jz]);
-  }
+export async function buildPines({ minX, minZ, W, D, heightAt, avoid = () => false }) {
+  // Crowns stand where the aerial shows them, each at its own width.
+  const spots = TREES.filter(([x, z]) => !avoid(x, z) && x > minX + 4 && z > minZ + 4 && x < minX + W - 4 && z < minZ + D - 4
+    && heightAt(x, z) > .6);
 
-  // Retained pines on the plan, shared by both variants. Their trunks sit just
-  // beyond the finished deck and paving, inside the orthophoto exclusion zone.
-  for (const [x, z] of [[.31, 16.47], [.63, 21.44], [-.48, 25.93], [4.73, 28.86],
-    [-18.2, 6.6], [-20.3, -10.8], [-24, 12], [-16, -12.8], [-9.8, 16.2], [-18, 21.4]]) {
-    spots.push([CLUB.x + x, CLUB.z + z]);
+  // Retained pines on the plan. Their trunks sit just beyond the finished deck and paving.
+  for (const [x, z] of [[.31, 16.47], [.63, 21.44], [-.48, 25.93], [4.73, 28.86], [-24, 12], [-9.8, 16.2], [-18, 21.4]]) {
+    spots.push([CLUB.x + x, CLUB.z + z, 4.7]);
   }
 
   const tl = new THREE.TextureLoader();
-  const bark = tl.load('assets/pine/bark_diff.jpg'), barkN = tl.load('assets/pine/bark_nor.jpg');
+  const bark = tl.load('assets/pine/bark_diff.jpg?v=2'), barkN = tl.load('assets/pine/bark_nor.jpg?v=2');
   bark.colorSpace = THREE.SRGBColorSpace;
-  [bark, barkN].forEach((t) => { t.repeat.set(1.5, 2.6); t.wrapS = t.wrapT = THREE.RepeatWrapping; });
-  const tuft = await tuftTexture();
+  [bark, barkN].forEach((t) => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; });
+  const needles = needleSheet();
 
-  const woodMat = fading(new THREE.MeshStandardMaterial({ map: bark, normalMap: barkN, color: new THREE.Color(1.61, 1.44, 1.28), roughness: 0.95, vertexColors: true }), 'pine-wood');
-  woodMat.userData.clay = { color: [.49, .447, .375], amt: .94 };
+  const woodMat = fading(new THREE.MeshStandardMaterial({
+    map: bark, normalMap: barkN, normalScale: new THREE.Vector2(1.1, 1.1), color: new THREE.Color(1.5, 1.49, 1.48), roughness: .96, vertexColors: true,
+  }), 'aleppo-wood', (sh) => {
+    // The same wide sample twice over, at another scale, so no two trunks repeat.
+    sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+      diffuseColor.rgb *= clamp(.45 + 2.9 * dot(texture2D(map, vMapUv * vec2(1., .23) + .37).rgb, vec3(.333)), .6, 1.35);`);
+  });
+  woodMat.userData.clay = { color: [.49, .447, .375], amt: .94, paper: [.66, .65, .635] };
   const coreMat = fading(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }), 'pine-core');
-  coreMat.userData.clay = { color: [.418, .456, .379], amt: .95 };
+  coreMat.userData.clay = { color: [.418, .456, .379], amt: .95, paper: [.4, .4, .395] };
+  // Needles thin out in the smaller mip levels: give the coverage back with distance.
+  const FULL = `#include <map_fragment>
+    { vec2 mx = dFdx(vMapUv) * ${SHEET}., my = dFdy(vMapUv) * ${SHEET}.;
+      diffuseColor.a *= 1. + .24 * max(0., .5 * log2(max(dot(mx, mx), dot(my, my))) - .8); }`;
   const leafMat = fading(new THREE.MeshStandardMaterial({
-    map: tuft, vertexColors: true, color: new THREE.Color(1.09, 1.28, 1.08), roughness: 0.97, alphaTest: 0.36,
+    map: needles, vertexColors: true, color: new THREE.Color(1.3, 1.24, 1.12), roughness: .92, alphaTest: .33,
     side: THREE.DoubleSide, alphaToCoverage: true,
-  }), 'pine-leaf', (sh) => {
-    // keep the crown-centred normals on both faces (no back-face flip) so cards shade as a volume
-    sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>',
+  }), 'aleppo-leaf', (sh) => {
+    // keep the cloud-centred normals on both faces (no back-face flip) so sprays shade as a volume
+    sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', FULL.replace('#include <map_fragment>', 'diffuseColor *= texture2D( map, vMapUv, -.9 );')).replace('#include <normal_fragment_begin>',
       'float faceDirection = gl_FrontFacing ? 1.0 : -1.0;\nvec3 normal = normalize( vNormal );\nvec3 nonPerturbedNormal = normal;');
   });
-  leafMat.userData.clay = { color: [.58, .621, .512], amt: .94 };
-  const leafDepth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: tuft, alphaTest: 0.36, side: THREE.DoubleSide });
+  leafMat.userData.clay = { color: [.58, .621, .512], amt: .94, paper: [.62, .622, .612] };
+  const leafDepth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: needles, alphaTest: .4, side: THREE.DoubleSide });
 
-  const variants = Array.from({ length: 6 }, pineVariant);
+  const variants = Array.from({ length: KINDS }, pine);
   const buckets = variants.map(() => []);
-  spots.forEach((p) => buckets[Math.floor(rnd() * variants.length)].push(p));
+  spots.forEach((p) => buckets[Math.floor(rnd() * KINDS)].push(p));
   const grp = new THREE.Group();
   grp.name = 'pines';
-  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3(), pv = new THREE.Vector3();
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = V(), pv = V();
   variants.forEach((v, vi) => {
     const list = buckets[vi];
     if (!list.length) return;
     const meshes = [new THREE.InstancedMesh(v.wood, woodMat, list.length), new THREE.InstancedMesh(v.core, coreMat, list.length),
       new THREE.InstancedMesh(v.leaves, leafMat, list.length)];
     meshes[2].customDepthMaterial = leafDepth;
-    list.forEach(([x, z], k) => {
-      const h = 11 + rnd() * 6;
+    list.forEach(([x, z, r], k) => {
+      const w = (r / R) * span(.98, 1.12), h = w * .45 + span(.5, .64);
       e.set(0, rnd() * Math.PI * 2, 0); q.setFromEuler(e);
-      m.compose(pv.set(x, heightAt(x, z) - 0.3, z), q, sc.set(h * (0.95 + rnd() * 0.25), h, h * (0.95 + rnd() * 0.25)));
+      m.compose(pv.set(x, heightAt(x, z) - .05, z), q, sc.set(w, h, w));
       meshes.forEach((im) => im.setMatrixAt(k, m));
     });
     meshes.forEach((im) => { im.castShadow = true; im.receiveShadow = true; grp.add(im); });
   });
-  return grp;
+  // One more pine for the eye-level views: out of frame, there only for the broken shade it throws.
+  const [wood, , leaves] = grp.children, turn = new THREE.Matrix4();
+  wood.getMatrixAt(0, turn);
+  const shade = new THREE.Group();
+  for (const [g, mat, depth] of [[wood.geometry, woodMat], [leaves.geometry, leafMat, leafDepth]]) {
+    const t = new THREE.Mesh(g, mat);
+    if (depth) t.customDepthMaterial = depth;
+    t.castShadow = true; t.frustumCulled = false; t.matrixAutoUpdate = false;
+    t.matrix.copy(turn).setPosition(0, 0, 0);
+    shade.add(t);
+  }
+  shade.visible = false;
+  return { pines: grp, shade };
 }

@@ -11,19 +11,24 @@ import { HighlightPass } from './glow.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { ACCESS, CLUB, COLORS, HOTSPOTS, GEO, PADEL, TENNIS_SURFACE, NOT_TENNIS } from './config.js';
 import { siteVisibility } from './visibility.js';
+import { createEye } from './eye.js';
+import { sight } from './sight.js';
 import { buildTerrain } from './terrain.js';
 import { buildClubhouse, setProps } from './clubhouse.js';
 import { createUI } from './ui.js';
 import { loadPBR, GROUND } from './materials.js';
-import { reveal, probes, patchScene, revealDots } from './reveal.js';
+import { reveal, patchScene, revealDots } from './reveal.js';
+import { surveyDots, groundDots } from './dots.js';
+import { get, gunzip, sturdy, within } from './net.js';
+import { light, loadLight, loadRooms, showLight, lightTextures, photoTone, SUN, SUN_COLOR } from './light.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { HorizontalTiltShiftShader } from 'three/addons/shaders/HorizontalTiltShiftShader.js';
 import { VerticalTiltShiftShader } from 'three/addons/shaders/VerticalTiltShiftShader.js';
-import { tennisCourt, padelCourt, courtFrame, inFrame, footing } from './courts.js';
-import { MeshSurfaceSampler } from 'three/addons/math/MeshSurfaceSampler.js';
+import { tennisCourt, padelCourt, floodlights, courtFrame, inFrame, footing } from './courts.js';
 import { loadPeople, faceCamera, figure, FIG } from './people.js';
 import { startupSound, ambience, clickSound } from './sound.js';
 import { createPhotoMode } from './photo.js';
+import { tarmacAt } from './tarmac.js';
 import { mergeStatic } from './merge.js';
 
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -31,13 +36,14 @@ const params = new URLSearchParams(location.search);
 const measure = params.has('bench');
 const fixedBench = measure && params.has('hd');
 const mobile = !fixedBench && innerWidth <= 720;
+let match = null; // set once the scene is built; a resize can arrive before that
 const survey = !measure && !params.get('match') && !reduced;
 const $ = (s) => document.querySelector(s);
 
 // --- Renderer, scene, camera --------------------------------------------------
 const canvas = $('#scene');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
-const density = () => Math.min(devicePixelRatio, 1.75, Math.max(1, Math.sqrt(4e6 / (innerWidth * innerHeight))));
+const density = () => Math.min(devicePixelRatio, 1.75, Math.max(1, Math.sqrt(3.2e6 / (innerWidth * innerHeight))));
 renderer.setPixelRatio(density());
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
@@ -52,7 +58,7 @@ const scene = new THREE.Scene();
 // Pale Mediterranean sky at eye level, warm paper for the scale model.
 const bgCanvas = Object.assign(document.createElement('canvas'), { width: 4, height: 512 });
 const bgTex = new THREE.CanvasTexture(bgCanvas); bgTex.colorSpace = THREE.SRGBColorSpace;
-const BG = { dark: ['#a9c8d9', '#edece4', '#e4dfd7'], light: ['#f4f2ee', '#ebe8e2', '#dedad3'] };
+const BG = { dark: ['#a9c8d9', '#edece4', '#e4dfd7'], light: ['#f8f7f4', '#f2f0ec', '#eae7e2'] };
 const mixHex = (a, b, t) => '#' + new THREE.Color(a).lerp(new THREE.Color(b), t).getHexString();
 function drawBackdrop(t) {
   const x = bgCanvas.getContext('2d'), g = x.createLinearGradient(0, 0, 0, 512);
@@ -61,7 +67,7 @@ function drawBackdrop(t) {
 }
 drawBackdrop(0);
 scene.background = bgTex;
-const horizon = coast(reveal.uClay);
+const horizon = coast(reveal.uClay, renderer, mobile ? 6144 : 8192);
 scene.add(horizon);
 scene.fog = new THREE.Fog(0xece8e1, 62, 268);
 
@@ -80,7 +86,19 @@ controls.zoomSpeed = 0.8;
 // Morning sun over the sea (south-east): lights the east front and the south terraces. HDRI for fill.
 const sun = new THREE.DirectionalLight(0xfff1e4, 2.5);
 sun.castShadow = true;
-sun.shadow.mapSize.setScalar(2048);
+sun.shadow.mapSize.setScalar(mobile ? 2048 : 4096);
+// Where the shadow map ends, shadows thin out instead of stopping on a line.
+THREE.ShaderChunk.shadowmap_pars_fragment = THREE.ShaderChunk.shadowmap_pars_fragment.replace('return mix( 1.0, shadow, shadowIntensity );',
+  'vec2 rim = min(shadowCoord.xy, 1. - shadowCoord.xy); return mix( 1.0, shadow, shadowIntensity * smoothstep(0., .09, min(rim.x, rim.y)) );');
+// Most of the picture is wholly in the sun or wholly in the shade: five looks at the map settle it, and only the edges get the full soft filter.
+THREE.ShaderChunk.shadowmap_pars_fragment = THREE.ShaderChunk.shadowmap_pars_fragment.replace(/(#elif defined\( SHADOWMAP_TYPE_PCF_SOFT \)\s*)(vec2 texelSize = vec2\( 1\.0 \) \/ shadowMapSize;[\s\S]*?)(#elif defined\( SHADOWMAP_TYPE_VSM \))/, (_, head, body, tail) => `${head}
+  vec2 reach = 1.6 / shadowMapSize;
+  shadow = .2 * (texture2DCompare(shadowMap, shadowCoord.xy, shadowCoord.z)
+    + texture2DCompare(shadowMap, shadowCoord.xy + vec2(-reach.x, -reach.y), shadowCoord.z) + texture2DCompare(shadowMap, shadowCoord.xy + vec2(reach.x, -reach.y), shadowCoord.z)
+    + texture2DCompare(shadowMap, shadowCoord.xy + vec2(-reach.x, reach.y), shadowCoord.z) + texture2DCompare(shadowMap, shadowCoord.xy + reach, shadowCoord.z));
+  if (shadow > .1 && shadow < .9) { ${body} }
+${tail}`);
+if (!THREE.ShaderChunk.shadowmap_pars_fragment.includes('vec2 reach')) console.warn('Bandol: shadow filter not patched');
 sun.shadow.bias = -.000031;
 sun.shadow.normalBias = 0.05;
 sun.shadow.intensity = 0;
@@ -94,7 +112,7 @@ scene.add(hemi);
 const pct = $('#loader-pct');
 let loaded = 0; const TOTAL = 13; // includes the first frame
 const step = (p) => p.then((v) => { const f = ++loaded / TOTAL; pct.textContent = String(Math.round(f * 100)).padStart(2, '0'); document.body.style.setProperty('--p', f.toFixed(3)); return v; });
-const json = (url) => fetch(url).then((r) => r.json());
+const json = (url) => get(url, 'json');
 const gltf = new GLTFLoader();
 // Use the same pinned Three release as the import map. Keep the originals
 // available for browsers or site policies without WebAssembly / blob workers.
@@ -119,7 +137,7 @@ async function model(name) {
         } catch (error) { console.warn('Draco fallback', name, error); }
       }
     }
-    const [doc, b64] = await Promise.all([json(base + name + '.json'), fetch(base + name + '.bin.txt').then((r) => r.text())]);
+    const [doc, b64] = await Promise.all([json(base + name + '.json'), get(base + name + '.bin.txt', 'text')]);
     const raw = atob(b64.trim()), bin = new Uint8Array(raw.length);
     for (let i = 0; i < raw.length; i++) bin[i] = raw.charCodeAt(i);
     // GLTFLoader can consume a binary object URL directly, avoiding another large buffer copy.
@@ -136,61 +154,45 @@ async function model(name) {
 // Decode the Blender fields once, alongside the original site assets. Old
 // browsers can use the HDR sky and contact pass alone if gzip is unavailable.
 async function field(file, bytes) {
-  const response = await fetch('assets/relief/' + file);
-  if (!response.ok) throw new Error(file);
-  const buffer = await response.arrayBuffer();
+  const buffer = await get('assets/relief/' + file, 'arrayBuffer');
   if (buffer.byteLength === bytes) return buffer;
-  if (file.endsWith('.gz') && typeof DecompressionStream !== 'undefined') {
-    const stream = new Blob([buffer]).stream().pipeThrough(new DecompressionStream('gzip'));
-    const data = await new Response(stream).arrayBuffer();
+  if (file.includes('.gz')) {
+    const data = await gunzip(buffer);
     if (data.byteLength === bytes) return data;
   }
   throw new Error('Unsupported field ' + file);
 }
 async function loadRelief() {
   const optional = p => p.catch(e => { console.warn('Bandol relief', e); return null; });
-  const [soil, banks, sky, lower, upper] = await Promise.all([
-    optional(new THREE.TextureLoader().loadAsync('assets/relief/soil.jpg')),
+  const [soil, banks] = await Promise.all([
+    optional(within(30000, sturdy('assets/relief/soil.jpg', (u) => new THREE.TextureLoader().loadAsync(u)))),
     optional(field('banks.bin', 2 * 121 * 121)),
-    optional(field('sky.gz', 96 * 36 * 160)),
-    ...['parvis', 'etage'].map(id => optional(new THREE.TextureLoader().loadAsync(`assets/relief/${id}.jpg${id === 'parvis' ? '?v=studio1' : ''}`))),
+    optional(loadLight()),
   ]);
-  if (lower && upper) {
-    lower.colorSpace = upper.colorSpace = THREE.SRGBColorSpace;
-    probes.lower.value = lower;
-    probes.upper.value = upper;
-  }
   if (soil) soil.colorSpace = THREE.SRGBColorSpace;
-  if (sky) {
-    const tex = new THREE.Data3DTexture(new Uint8Array(sky), 96, 36, 160);
-    tex.format = THREE.RedFormat;
-    tex.minFilter = tex.magFilter = THREE.LinearFilter;
-    tex.needsUpdate = true;
-    probes.sky.value = tex;
-  }
   return { soil, banks: banks && new Int16Array(banks) };
 }
 
 const [relief, ortho, terrain, site, buildings, hdr, textureSets, gilera, vespa, padelRacket, tennisRacket] = await Promise.all([
   loadRelief(),
-  step(new THREE.TextureLoader().loadAsync('assets/ortho.jpg')),
+  step(sturdy('assets/ortho.jpg', (u) => new THREE.TextureLoader().loadAsync(u))),
   step(json('data/terrain.json')),
   step(json('data/site.json')),
   step(json('data/buildings.json')),
   // the real high-dynamic-range sky (not an 8-bit copy): bright sun glints on glass, alu and zinc; also lights the photo render
-  step(new RGBELoader().setDataType(THREE.FloatType).loadAsync('assets/hdri/lenong_2_1k.hdr').then((t) => { t.mapping = THREE.EquirectangularReflectionMapping; return t; })
+  step(sturdy('assets/hdri/lenong_2_1k.hdr', (u) => new RGBELoader().setDataType(THREE.FloatType).loadAsync(u)).then((t) => { t.mapping = THREE.EquirectangularReflectionMapping; return t; })
     .catch(() => new THREE.TextureLoader().loadAsync('assets/hdri/lenong_2_1k.jpg').then((t) => { t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.SRGBColorSpace; return t; })).catch(() => null)),
-  step(loadPBR(renderer, { hi: true, omit: ['teak', 'alu'] })),
-  step(model('gilera_runner')),
-  step(model('vespa')),
-  step(model('padel_racket')),
-  step(model('tennis_racket')),
+  step(loadPBR(renderer, { hi: true, omit: ['teak', 'alu', 'oak', 'crepi', 'render', 'paving', 'tiles'] })),
+  step(within(30000, model('gilera_runner'))),
+  step(within(30000, model('vespa'))),
+  step(within(30000, model('padel_racket'))),
+  step(within(30000, model('tennis_racket'))),
   step(loadPeople().catch((e) => console.warn('people', e))),
-  step(Promise.all([
+  step(within(8000, Promise.all([
     document.fonts.load('400 16px Geist'), document.fonts.load('400 16px "Geist Mono"'), document.fonts.load('400 32px "Instrument Serif"'),
-  ]).catch(() => {})),
+  ]).catch(() => {}))),
 ]);
-(await draco)?.dispose();
+draco?.then((d) => d?.dispose());
 if (measure) console.info('Draco models loaded', compressedModels);
 ortho.colorSpace = THREE.SRGBColorSpace;
 ortho.anisotropy = renderer.capabilities.getMaxAnisotropy();
@@ -221,14 +223,15 @@ setProps({ gilera, vespa, padel: padelRacket, tennis: tennisRacket });
 const tennis = site.pitches.filter((p) => !NOT_TENNIS.includes(p.id)).map((p) => ({ p, f: courtFrame(p.pts) }));
 const padelFrames = PADEL.map((d) => ({ c: new THREE.Vector2(d.x, d.z), ang: d.ang, W: 11, L: 21 }));
 const frames = [...tennis.map((t) => t.f), ...padelFrames];
-const avoid = (x, z) => frames.some((f) => inFrame(f, x, z, 3));
+const avoid = (x, z) => frames.some((f) => inFrame(f, x, z, 1)) || tarmacAt(x, z) > -.9;
 
-const world = await buildTerrain(scene, { ortho, terrain, buildings, avoid, survey, relief });
+const world = await buildTerrain(scene, { ortho, terrain, buildings, avoid, courts: frames, survey, relief });
 const updateVisibility = siteVisibility(world);
 const Y0 = world.clubY;
+sight.value.set(CLUB.x + 1.8, Y0 + 3.5, CLUB.z + 5.5, 1);
 GROUND.value = Y0;
 const clubOrigin = new THREE.Vector3(CLUB.x, Y0, CLUB.z);
-probes.origin.value.copy(clubOrigin);
+light.origin.value.copy(clubOrigin);
 const local = (x, y, z) => new THREE.Vector3(CLUB.x + x, Y0 + y, CLUB.z + z);
 
 const courts = new THREE.Group();
@@ -248,7 +251,35 @@ tennis.forEach(({ p, f }) => {
   }));
 });
 PADEL.forEach((d) => courts.add(padelCourt(d, world.heightAt)));
+courts.add(floodlights([...tennis.map(({ f }) => ({ f, tall: true })), ...padelFrames.map((f) => ({ f, tall: false }))], world.heightAt));
+{ // The courts keep their colour in Maquette. What stands on them (fences, nets, masts, glass) clears like the trees
+  // when it hides the club house, so it needs materials of its own; the floors never do.
+  const own = new Map(), box = new THREE.Box3();
+  courts.updateMatrixWorld(true);
+  courts.traverse((o) => {
+    if (!o.isMesh) return;
+    o.userData.building = true;
+    box.setFromObject(o);
+    if (Array.isArray(o.material) || box.max.y < world.heightAt((box.min.x + box.max.x) / 2, (box.min.z + box.max.z) / 2) + .6) return;
+    const m = o.material;
+    if (!own.has(m)) {
+      const c = m.clone();
+      c.onBeforeCompile = m.onBeforeCompile; c.customProgramCacheKey = m.customProgramCacheKey; c.clippingPlanes = m.clippingPlanes;
+      c.userData = { ...m.userData, sight: true };
+      own.set(m, c);
+    }
+    o.material = own.get(m);
+  });
+}
 scene.add(courts);
+{ // A footing is levelled from nine points, so a bump between them came up through the court.
+  // Dig the ground out under each one, a grid cell past its edge.
+  const p = world.groundGeo.attributes.position;
+  const floors = frames.map((f) => [f, footing(f, world.heightAt).y - .07]);
+  for (let i = 0; i < p.count; i++) for (const [f, y] of floors) if (p.getY(i) > y && inFrame(f, p.getX(i), p.getZ(i), 1.5)) p.setY(i, y);
+  p.needsUpdate = true;
+  world.groundGeo.computeVertexNormals();
+}
 
 // Court ambience: very soft tennis serves. Silent from afar; once zoomed in, a barely-there layer
 // (the courts are 30 m from the club), rising to full when the view centres on a court.
@@ -281,7 +312,9 @@ function updateCourtSound(now) {
   scene.add(players);
 }
 
-sun.position.set(CLUB.x + 130, Y0 + 150, CLUB.z + 150);
+// Late afternoon, the same sun as the Cycles stills: bearing 142, 36 degrees up.
+const SUN_AT = new THREE.Vector3(90, 106, 115);
+sun.position.copy(SUN_AT).add(new THREE.Vector3(CLUB.x + 40, Y0, CLUB.z + 35));
 sun.target.position.set(CLUB.x + 40, Y0, CLUB.z + 35);
 
 // --- Club house: existing vs project, revealed by a scan plane ---------------
@@ -347,7 +380,7 @@ function setMode(next, animate = true) {
 let interior = false, level = 0;
 function setInterior(on, lv = 0) {
   wake();
-  probes.strength.value = on ? .58 : 1; // the cutaway opens to the sky
+  showLight(on ? (lv === 1 ? 'etage' : 'rdc') : 'site');
   interior = on; level = on ? lv : 0;
   const up = on && level === 1;
   const c = clubs.after;
@@ -369,9 +402,10 @@ function fitOverview() {
   }
   // The opening view of the live site: the whole Capelan from high up, the club house in the middle.
   const phone = innerWidth <= 720;
-  OVERVIEW.target.copy(phone ? local(4, 0, 40) : local(4, 0, 26));
+  // Aim at the building itself: it is also the point the view zooms and turns around.
+  OVERVIEW.target.copy(local(4, 3, 7));
   OVERVIEW.pos.copy(OVERVIEW.target).add(phone
-    ? new THREE.Vector3(Math.sin(0.524) * Math.cos(0.314), Math.sin(0.314), Math.cos(0.524) * Math.cos(0.314)).multiplyScalar(420)
+    ? new THREE.Vector3(Math.sin(0.524) * Math.cos(0.314), Math.sin(0.314), Math.cos(0.524) * Math.cos(0.314)).multiplyScalar(490)
     : new THREE.Vector3(80, 132, 158).multiplyScalar(LENS));
 }
 fitOverview();
@@ -384,8 +418,30 @@ function flyTo(pos, target, dur = 1700, fov = FOV) {
   controls.enabled = false;
 }
 
+const eye = createEye({ camera, controls });
+// The pine out of frame is drawn in the shadow map alone.
+let shadeOn = false;
+function shadeAt(at) {
+  if (at) { world.shade.position.set(at[0], at[1], at[2]); world.shade.scale.setScalar(at[3] ?? 1); world.shade.updateMatrix(); world.shade.traverse((o) => { o.matrixWorldAutoUpdate = true; }); world.shade.updateMatrixWorld(true); }
+  if (at || shadeOn) shadowDirty = true;
+  shadeOn = !!at;
+}
+{
+  const { shadowMap } = renderer, draw = shadowMap.render;
+  shadowMap.render = (...a) => { world.shade.visible = shadeOn; draw.apply(shadowMap, a); world.shade.visible = false; };
+}
 let currentStop = null;
 function frameStop(h, duration) {
+  // Outdoors a stop is seen from eye level (eye.js).
+  if (eye.has(h.id) && mode === 'after' && !match) {
+    const s = eye.take(h.id);
+    shadeAt(s.shade);
+    controls.maxPolarAngle = Math.PI * .5 + 1e-4;
+    flyTo(s.pos, s.target, duration <= 1 ? 1 : 1500, s.fov);
+    if (duration <= 1) { const o = eye.offset(); view.x = o.x; view.y = o.y; }
+    return;
+  }
+  eye.clear(); shadeAt(); controls.maxPolarAngle = Math.PI * .47;
   const a = local(...h.anchor);
   const phone = innerWidth <= 720;
   const usable = phone ? innerWidth * .91 : Math.max(260, innerWidth - 508);
@@ -396,11 +452,12 @@ function frameStop(h, duration) {
   const half = h.width * innerHeight / (2 * space);
   const reach = { terrasse2: 9.25, entree: 10.7, scooters: 8.4, extension: 10.2, cour: 13, acces: 12 };
   const fov = h.interior ? FOV : THREE.MathUtils.clamp(
-    Math.atan(half / (reach[h.id] || 18)) * 360 / Math.PI, FOV, phone ? 82 : 53);
-  // On portrait screens the FOV limit can push the eye into the hedge.
-  const distance = Math.min(h.id === 'entree' ? 10.9 : Infinity, half / Math.tan(fov * Math.PI / 360));
-  const eye = new THREE.Vector3(...h.cam).multiplyScalar(distance);
-  flyTo(eye.add(a), a, duration, fov);
+    Math.atan(half / (reach[h.id] || 18)) * 360 / Math.PI, FOV, phone ? 82 : innerWidth < innerHeight ? 62 : 53);
+  // On portrait screens the FOV limit can push the eye into the hedge or behind a court fence:
+  // stop there and crop the sides instead.
+  const near = h.id === 'entree' ? 10.9 : reach[h.id] ? reach[h.id] * 1.25 : Infinity;
+  const distance = Math.min(near, half / Math.tan(fov * Math.PI / 360));
+  flyTo(new THREE.Vector3(...h.cam).multiplyScalar(distance).add(a), a, duration, fov);
 }
 function goHotspot(h) {
   if (h.interior) {
@@ -413,6 +470,7 @@ function goHotspot(h) {
 }
 function goOverview() {
   currentStop = null;
+  eye.clear(); shadeAt(); controls.maxPolarAngle = Math.PI * .47;
   if (interior) setInterior(false);
   flyTo(OVERVIEW.pos, OVERVIEW.target, 1900);
   controls.autoRotate = false;
@@ -453,18 +511,19 @@ const readout = $('#coords');
 let lastReadout = '';
 // Keep the frame rate up: step the resolution down when frames run long, back up when there is room.
 let PR_MAX = density();
-let pr = PR_MAX, frameAvg = 1 / 60, prCheck = 0, prDown = 0;
+let pr = PR_MAX, moving = Math.min(PR_MAX, 1.25), frameAvg = 1 / 60, prCheck = 0, prDown = 0; // moving: what this machine holds in motion
 function adaptResolution(dt, now) {
   if (innerWidth <= 720 || intro || dt > 0.25 || document.hidden || still > 5) return;
-  frameAvg += (dt - frameAvg) * 0.05;
-  if (now - prCheck < 1500) return;
+  if (still === 0 && pr > moving) { pr = moving; renderer.setPixelRatio(pr); composer.setPixelRatio(pr); prCheck = now; return; }
+  frameAvg += (dt - frameAvg) * 0.08;
+  if (now - prCheck < 700) return;
   prCheck = now;
-  const floor = Math.min(PR_MAX, 1.25);
+  const floor = Math.min(PR_MAX, 1); // only in motion: full sharpness comes back as the view settles
   let next = pr;
-  if (frameAvg > 1 / 42 && pr > floor) { next = Math.max(floor, pr - 0.25); prDown = now; }
+  if (frameAvg > 1 / 50 && pr > floor) { next = Math.max(floor, pr - 0.25); prDown = now; }
   else if (frameAvg < 1 / 57 && pr < PR_MAX && now - prDown > 12000) next = Math.min(PR_MAX, pr + 0.25);
   if (next === pr) return;
-  pr = next;
+  pr = moving = next;
   renderer.setPixelRatio(pr); composer.setPixelRatio(pr);
 }
 // Sleep once the fitted view has settled. OrbitControls, the sheet, the
@@ -531,7 +590,6 @@ function tick() {
         w.geometry.dispose();
         w.material.dispose();
       }
-      world.dotsGeo = null;
       sun.shadow.intensity = 1; shadowDirty = true;
       document.body.classList.remove('revealing');
     }
@@ -565,10 +623,11 @@ function tick() {
   // Keep enough depth precision for the 15 mm forecourt reveal at aerial
   // scale. GTAOPass reads the current camera projection on each render.
   const viewDistance = camera.position.distanceTo(controls.target);
+  world.nature.userData.near.visible = viewDistance < 150; // grass and stones are under a pixel beyond
   horizon.visible = reveal.uClay.value < .999 && viewDistance < 125 &&
     (camera.position.y - controls.target.y) / viewDistance < Math.sin(camera.fov * Math.PI / 360 + .18);
-  scene.fog.near = viewDistance + 18;
-  scene.fog.far = viewDistance + 224 + reveal.uClay.value * 320;
+  scene.fog.near = viewDistance + 50 + reveal.uClay.value * 58; // the white model stays crisp further out
+  scene.fog.far = viewDistance + 700 + reveal.uClay.value * 84;
   const near = viewDistance < 42 ? .35 : viewDistance < 115 ? 1.5 : viewDistance < 300 ? 6 : 18;
   if (camera.near !== near) {
     camera.near = near;
@@ -579,10 +638,10 @@ function tick() {
     const d = camera.position.distanceTo(controls.target);
     if (measure) tiltIn = 1;
     tiltIn += ((intro ? 0 : 1) - tiltIn) * Math.min(1, dt * 0.8); // keep the dot survey sharp, then ease the diorama blur in
-    const k = THREE.MathUtils.smoothstep(d, 96 * LENS, 320 * LENS) * (reduced || match ? 0 : 1) * tiltIn;
+    const k = THREE.MathUtils.smoothstep(d, 50 * LENS, 260 * LENS) * (reduced || match ? 0 : 1) * tiltIn;
     tiltH.enabled = tiltV.enabled = k > 0.02;
-    tiltH.uniforms.h.value = (1.2 * k) / (fixedBench ? 1280 : innerWidth);
-    tiltV.uniforms.v.value = (1.2 * k) / (fixedBench ? 720 : innerHeight);
+    tiltH.uniforms.h.value = (2.6 * k) / (fixedBench ? 1280 : innerWidth);
+    tiltV.uniforms.v.value = (2.6 * k) / (fixedBench ? 720 : innerHeight);
   }
 
   // Avant / Après open: the scene behind the card fades to grey and goes soft, more so towards the edges.
@@ -608,6 +667,7 @@ function tick() {
   world.water.material.userData.uTime.value = measure || reduced ? 0 : now / 1000;
 
   controls.update();
+  if (!fly) eye.hold();
   if (match) match.apply();
   faceCamera(camera);
   camera.updateMatrixWorld(); // project the pins with this frame's camera, not last frame's
@@ -618,8 +678,9 @@ function tick() {
     const mobile = innerWidth <= 720;
     const full = document.body.classList.contains('panel-full'); // phones: the sheet's tucked or pulled up
     const title = !open && !document.body.classList.contains('explored') && !match;
-    const tx = open && !mobile ? Math.min(244, innerWidth * .32) : title && !mobile ? -innerWidth * .085 : 0;
-    const ty = mobile ? innerHeight * (open ? (full ? .27 : .1) : title ? .065 : 0) : 0;
+    const shift = eye.offset();
+    const tx = shift ? shift.x : open && !mobile ? Math.min(244, innerWidth * .32) : title && !mobile ? -innerWidth * .085 : 0;
+    const ty = shift ? shift.y : mobile ? innerHeight * (open ? (full ? .27 : .1) : title ? .065 : 0) : 0;
     view.x += (tx - view.x) * Math.min(1, dt * 5);
     view.y += (ty - view.y) * Math.min(1, dt * 5);
     if (Math.abs(view.x) + Math.abs(view.y) > 0.5) camera.setViewOffset(innerWidth, innerHeight, view.x, view.y, innerWidth, innerHeight);
@@ -658,15 +719,17 @@ function tick() {
   // The scene doesn't move during the intro, only the camera (and with it the little billboard
   // figures): their shadows are refreshed every 4th frame there instead of every frame.
   // At room scale use the same shadow budget over a smaller patch of ground.
-  const span = interior ? 11 : currentStop ? 18 : viewDistance < 94 ? 32 : viewDistance < 210 ? 69 : 165;
+  // A desktop map has twice the side, so it reaches twice as far at the same sharpness.
+  const reach = interior ? 11 : currentStop ? 18 : viewDistance < 94 ? 32 : viewDistance < 210 ? (reveal.uClay.value > .5 ? 92 : 69) : 165;
+  const span = Math.min(185, reach * (mobile ? 1.45 : 2)), texel = span * 2048 / sun.shadow.mapSize.x;
   if (sc.right !== span || shadowDirty) {
     sun.target.position.copy(controls.target);
-    sun.position.set(90, 150, 115).add(controls.target);
+    sun.position.copy(SUN_AT).add(controls.target);
     sc.left = sc.bottom = -span;
     sc.right = sc.top = span;
     sc.updateProjectionMatrix();
-    sun.shadow.normalBias = Math.max(.009, span / 1750);
-    sun.shadow.bias = -Math.min(.00016, span / 910000);
+    sun.shadow.normalBias = Math.max(.009, texel / 1750);
+    sun.shadow.bias = -Math.min(.00016, texel / 910000);
     shadowDirty = true;
   }
   if (scan || shadowDirty || (intro && ++introShadow % 4 === 0)) { renderer.shadowMap.needsUpdate = true; shadowDirty = false; }
@@ -736,6 +799,8 @@ const rt = new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.Ha
 const composer = new EffectComposer(renderer, rt);
 composer.renderTarget1.samples = 0;
 composer.renderTarget1.depthBuffer = false;
+// The contact shadows read the depth of the finished frame, rather than drawing the whole site again.
+composer.renderTarget2.depthTexture = new THREE.DepthTexture(innerWidth, innerHeight, THREE.UnsignedIntType);
 function drawFrame() {
   // The number of enabled post passes can change between frames.
   composer.readBuffer = composer.renderTarget2;
@@ -747,16 +812,12 @@ composer.setSize(innerWidth, innerHeight);
 composer.addPass(new RenderPass(scene, camera));
 const gtao = new GTAOPass(scene, camera, innerWidth, innerHeight);
 gtao.updateGtaoMaterial({ radius: .83, distanceExponent: 1.4, thickness: .64, scale: 1.0, samples: 12 });
-gtao.blendIntensity = .75;
-// The normal prepass treats an entire needle card as a solid quad and
-// glass as an opaque wall. Leave only the actual opaque volumes for GTAO.
-const overrideVisibility = gtao.overrideVisibility.bind(gtao);
-gtao.overrideVisibility = () => {
-  overrideVisibility();
-  scene.traverseVisible(o => {
-    if (o === horizon || o.material?.transparent || o.material?.alphaTest > 0) o.visible = false;
-  });
-};
+gtao.blendIntensity = .55;
+gtao.setGBuffer(composer.renderTarget2.depthTexture);
+gtao.normalRenderTarget.dispose();
+// They are soft by nature: half the resolution, a quarter of the work.
+const fullGtao = gtao.setSize.bind(gtao);
+gtao.setSize = (w, h) => fullGtao(Math.ceil(w / 2), Math.ceil(h / 2));
 composer.addPass(gtao);
 // Tilt-shift: a gentle diorama blur above and below the focus band, stronger the further out we are.
 const tiltH = new ShaderPass(HorizontalTiltShiftShader), tiltV = new ShaderPass(VerticalTiltShiftShader);
@@ -786,6 +847,10 @@ const galSize = new THREE.Vector2();
 const output = new OutputPass(), bloom = new HighlightPass(output);
 composer.addPass(bloom);
 composer.addPass(output);
+photoTone(output, reveal.uClay);
+// Leaves are antialiased through their alpha, which used to reach the page: the canvas was see-through
+// along every leaf and the pale page behind lit it up. The finished picture is always opaque.
+output.material.fragmentShader = output.material.fragmentShader.replace(/}\s*$/, ' gl_FragColor.a = 1.; }');
 
 // --- Rendu photo: the same view, path traced (see photo.js) ---------------------------
 const photo = createPhotoMode({
@@ -823,18 +888,22 @@ function endSweep() {
 }
 const LOOK = {
   hemi: [new THREE.Color(0xd6e2f0), new THREE.Color(0xffffff)],
-  sun: [new THREE.Color(0xfff1e4), new THREE.Color(0xfff4e8)],
-  fog: [new THREE.Color(0xece8e1), new THREE.Color(0xe6e2db)],
+  sun: [SUN_COLOR, new THREE.Color(0xfff0df)],
+  bounce: [new THREE.Color(0xa88866), new THREE.Color(0xe4ddd3)],
+  fog: [new THREE.Color(0xece8e1), new THREE.Color(0xf1efeb)],
 };
 function applyLook(t) {
   drawBackdrop(t);
   hemi.color.lerpColors(LOOK.hemi[0], LOOK.hemi[1], t);
-  hemi.intensity = .78 + .32 * t;
-  scene.environmentIntensity = .71 - .01 * t;
-  sun.intensity = 3.25 - .75 * t;
+  hemi.groundColor.lerpColors(LOOK.bounce[0], LOOK.bounce[1], t);
+  hemi.intensity = .6 - .24 * t; // the white model lives on its shadows: strong sun, little sky
+  scene.environmentIntensity = .6 - .24 * t;
+  sun.intensity = SUN + (4.8 - SUN) * t;
   sun.color.lerpColors(LOOK.sun[0], LOOK.sun[1], t);
-  scene.fog.color.lerpColors(LOOK.fog[0], LOOK.fog[1], t);
-  renderer.toneMappingExposure = .9 + .22 * t;
+  // The white model's sky and haze go through the same tone curve as its ground: lift them to the same white.
+  scene.fog.color.lerpColors(LOOK.fog[0], LOOK.fog[1], t).multiplyScalar(1 + .55 * t);
+  scene.backgroundIntensity = 1 + .55 * t;
+  renderer.toneMappingExposure = .95 + .03 * t;
   document.body.classList.add('clay');
   document.body.classList.toggle('look-real', t < 0.5);
 }
@@ -853,7 +922,7 @@ document.querySelector('#look').addEventListener('click', (e) => {
 
 // --- Intro: the whole site draws as a wireframe, then fills in with its form ----------
 reveal.uCenter.value.set(CLUB.x, CLUB.z + 8);
-// Intro survey: a cloud of tiny dots sampled over every surface (ground, buildings, courts, club),
+// Intro survey: one even cloud of tiny dots over every surface (see dots.js),
 // drawn outward from the club house before the solid form fills in behind it.
 scene.updateMatrixWorld(true);
 // All model and terrain transforms are now baked. Cutaways toggle visibility,
@@ -863,40 +932,25 @@ scene.traverse(o => {
   o.matrixAutoUpdate = false;
   o.matrixWorldAutoUpdate = false;
 });
-function surfaceDots(roots, perM2, cap) {
-  const out = [], p = new THREE.Vector3();
-  const meshes = [];
-  roots.forEach((r) => r.traverse((o) => {
-    if (!o.isMesh || o.isInstancedMesh || o.userData.figure || o.userData.glass || o.material?.transparent || !o.visible) return;
-    meshes.push(o);
-  }));
-  const samplers = meshes.map((o) => {
-    let g = o.geometry;
-    if (!g.attributes.normal) { g = g.clone(); g.computeVertexNormals(); }
-    const sm = new MeshSurfaceSampler(new THREE.Mesh(g)).build();
-    return { o, sm, area: sm.distribution ? sm.distribution[sm.distribution.length - 1] : 0 };
-  });
-  const total = samplers.reduce((a, b) => a + b.area, 0) * perM2;
-  const scale = total > cap ? cap / total : 1;
-  for (const { o, sm, area } of samplers) {
-    const n = Math.round(area * perM2 * scale);
-    for (let i = 0; i < n; i++) { sm.sample(p); p.applyMatrix4(o.matrixWorld); out.push(p.x, p.y, p.z); }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(out, 3));
-  return g;
-}
 const wires = [];
 if (survey) {
-  const geo = (roots, d, cap) => surfaceDots(roots, d, cap);
-  [[geo([clubs.after.root], 18, 120000), 0.34], [geo([courts], 1.8, 180000), 0.62], [geo([world.neighbours], 1.4, 320000), 0.66], [world.dotsGeo, 0.78]]
-    .forEach(([g, size]) => { const d = revealDots(g, size); scene.add(d); wires.push(d); });
+  const { after } = clubs, { minX, minZ, maxX, maxZ } = world.extent, STEP = .8;
+  const keep = (x, z) => x > minX && x < maxX && z > minZ && z < maxZ && Math.hypot(x - CLUB.x, z - CLUB.z) < 230;
+  // Ground under a court, a hedge or a car is already drawn by it: one layer of dots everywhere.
+  const cols = Math.ceil((maxX - minX) / STEP), low = new Float32Array(cols * Math.ceil((maxZ - minZ) / STEP + 1)).fill(1e4);
+  const at = (x, z) => Math.floor((z - minZ) / STEP) * cols + Math.floor((x - minX) / STEP);
+  const cover = (x, y, z) => { const i = at(x, z); if (y < low[i]) low[i] = y; };
+  const { water, ground } = world, backdrop = [water, ground, after.root, clubs.before.root];
+  const club = surveyDots([after.root], { cell: .36, keep, cover, omit: [after.interior, after.upperInterior], bits: 18 });
+  const site = surveyDots([scene], { cell: .52, keep, cover, loose: 1, omit: [...backdrop, world.pines, world.nature] });
+  const leaves = surveyDots([world.pines, world.nature], { cell: .62, keep, flat: false, loose: 1, bits: 20 });
+  const land = groundDots({ step: STEP, extent: world.extent, keep, height: (x, z) => Math.max(world.heightAt(x, z), .15) + .08, taken: (x, y, z) => low[at(x, z)] < y + .7 });
+  for (const [g, size] of [[club, .46], [site, .64], [leaves, .7], [land, .72]]) { const d = revealDots(g, size); scene.add(d); wires.push(d); }
 }
 for (const c of Object.values(clubs)) c.root.traverse((o) => {
   if (o.userData.figure) return;
   (Array.isArray(o.material) ? o.material : o.material ? [o.material] : []).forEach((m) => {
     m.userData.fresh = true;
-    m.userData.probes = c === clubs.after && !m.transparent;
   });
 });
 leadMat.userData.clay = { amt: 0 };
@@ -959,7 +1013,7 @@ async function warmUp() {
   drawFrame();
 }
 await step(warmUp());
-const match = setupMatch();
+match = setupMatch();
 const bench = measure ? (await import('./benchmark.js')).benchmark({
   renderer, composer, camera, controls, local, setInterior, fixedBench,
 }) : null;
@@ -977,6 +1031,7 @@ const begin = () => requestAnimationFrame(() => {
   tick();
 });
 document.body.classList.add('loaded');
+loadRooms().then(wake);
 if (match || bench) begin();
 else {
   const enter = $('#enter');
@@ -1094,7 +1149,7 @@ addEventListener('pagehide', event => {
   observeState.disconnect();
   controls.dispose();
   photo.exit();
-  const assets = new Set([bgTex, hdr, environment, sun.shadow, courtView, probes.sky.value, probes.lower.value, probes.upper.value]);
+  const assets = new Set([bgTex, hdr, environment, sun.shadow, courtView, ...lightTextures()]);
   const material = m => {
     if (!m || assets.has(m)) return;
     assets.add(m);

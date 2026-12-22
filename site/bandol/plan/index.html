@@ -66,9 +66,9 @@
   .scale .north g { transition: transform .5s var(--ease-layout); transform-origin: 16px 16px; }
   .scale text { font-family: var(--mono); font-size: 9px; fill: var(--ink-3); letter-spacing: .04em; }
 
-  .axo { position: absolute; right: 24px; bottom: 24px; width: 248px; margin: 0; }
+  /* the small building: top right at every width, its coloured floor says which level this is */
+  .axo { position: absolute; right: 32px; top: 32px; width: 148px; margin: 0; }
   .axo svg { width: 100%; height: auto; display: block; overflow: visible; }
-  .axo figcaption { display: flex; justify-content: space-between; color: var(--ink-3); margin-top: 4px; }
   .af { fill: var(--sheet); stroke: var(--ink); stroke-width: .7px; vector-effect: non-scaling-stroke; stroke-linejoin: round; transition: fill .4s, stroke .4s; }
   .ag { fill: none; stroke: var(--ink-4); stroke-width: .6px; vector-effect: non-scaling-stroke; stroke-dasharray: 2 2; }
   .aw { stroke: var(--ink-2); stroke-width: .6px; vector-effect: non-scaling-stroke; opacity: 0; transition: opacity .4s; }
@@ -188,10 +188,13 @@
     body { overflow: auto; }
     .app { height: auto; }
     .sheet { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; padding: 24px; overflow: visible; }
-    .titleblock, .index, .axo, .scale, .drawing { position: static; translate: none; width: auto; }
-    .titleblock { grid-column: 1 / -1; }
+    .titleblock, .index, .scale, .drawing { position: static; translate: none; width: auto; }
+    .titleblock { grid-column: 1 / -1; min-height: 104px; padding-right: 120px; }
     .drawing { grid-column: 1 / -1; position: relative; inset: auto; height: min(76svh, 92vw); }
-    .axo { justify-self: end; width: 100%; max-width: 300px; }
+    .axo { right: 24px; top: 20px; width: 104px; }
+    .index { grid-column: 1 / -1; }
+    .index ol { columns: 2; column-gap: 24px; }
+    .index li { break-inside: avoid; }
     .scale { grid-column: 1 / -1; justify-content: center; }
     .hint { top: 72px; }
   }
@@ -201,8 +204,10 @@
     .to3d.pdf { margin-left: auto; }
     .sheet { grid-template-columns: 1fr; margin: 0 8px 8px; padding: 16px; }
     .drawing { height: 100vw; }
-    .axo { justify-self: center; max-width: 260px; }
-    .titleblock h1 { font-size: 28px; line-height: 32px; }
+    .axo { right: 16px; top: 20px; width: clamp(80px, 23vw, 132px); }
+    .index ol { columns: auto; }
+    .titleblock { min-height: 88px; padding-right: calc(clamp(80px, 23vw, 132px) + 12px); }
+    .titleblock h1 { font-size: 26px; line-height: 30px; }
     .hint { display: none; }
     .stagewrap { padding: 72px 16px 88px; place-items: start center; }
     .viewer, .viewer.side { grid-template-columns: 1fr; width: 100%; }
@@ -310,7 +315,7 @@
       <svg class="north" viewBox="0 0 32 32"><g id="north"><circle cx="16" cy="16" r="11" fill="none" stroke="currentColor" stroke-width=".8"/><path d="M16 6 L19.5 20 L16 17.5 L12.5 20Z" fill="currentColor"/><text x="16" y="3" text-anchor="middle">N</text></g></svg>
       <svg id="bar" width="160" height="24"></svg>
     </div>
-    <figure class="axo" aria-hidden="true"><svg id="axo"></svg><figcaption class="mono"><span>Maquette</span><span id="axo-c">RDC</span></figcaption></figure>
+    <figure class="axo" aria-hidden="true"><svg id="axo"></svg></figure>
   </main>
 </div>
 <div class="peek" id="peek" aria-hidden="true"><img alt="" id="peek-img"><p id="peek-n"></p><div class="mono" id="peek-m"></div></div>
@@ -329,9 +334,9 @@ const AY = { 1: 0, 2: 2.86, 3: 8.54, 4: 12.83 };
 // Photo pairs: extension, width, height
 const PAIRS = {
   entree: ['jpg', 1086, 1448], clim: ['jpg', 1086, 1448], 'arriere-cour': ['jpg', 1600, 1188], allee: ['jpg', 1086, 1448], laterale: ['jpg', 1086, 1448],
-  'terrasse-haut': ['jpg', 1096, 1600], loggia: ['jpg', 1600, 1278], scooters: ['jpg', 1086, 1448], pins: ['jpg', 1086, 1448], 'accueil-bar': ['jpg', 1600, 1228],
-  sanitaires: ['jpg', 1086, 1448], 'couloir-femmes': ['jpg', 1102, 1600], 'couloir-hommes': ['jpg', 1106, 1600], 'cabines-pmr': ['jpg', 1085, 1600], douche: ['jpg', 1202, 1600],
-  salon: ['jpg', 1600, 1215], palier: ['jpg', 1600, 1213], bureau: ['jpg', 1600, 1169], 'salle-reunion': ['jpg', 1145, 1600], 'vestiaires-etage': ['jpg', 1146, 1600],
+  'terrasse-haut': ['jpg', 1126, 1600], loggia: ['jpg', 1600, 1278], scooters: ['jpg', 1086, 1448], pins: ['jpg', 1086, 1448], 'accueil-bar': ['jpg', 1600, 1228],
+  sanitaires: ['jpg', 1086, 1448], 'couloir-femmes': ['jpg', 1102, 1600], 'couloir-hommes': ['jpg', 1106, 1600], 'cabines-pmr': ['jpg', 1103, 1600], douche: ['jpg', 1202, 1600],
+  salon: ['jpg', 1600, 1215], palier: ['jpg', 1600, 1213], bureau: ['jpg', 1600, 1169], 'salle-reunion': ['jpg', 1146, 1600], 'vestiaires-etage': ['jpg', 1147, 1600],
   cabanon: ['jpg', 960, 1280],
 };
 // Pairs whose "après" image still shows the old layout and must be redone.
@@ -339,79 +344,94 @@ const STALE = new Set([]);
 
 const R = (x, y, w, h) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
 const E = .25; // exterior wall thickness
-const RDC_FOOT = [[10.62, 0], [16.02, 0], [16.02, 8.54], [16.6, 8.54], [16.6, 12.83], [0.3, 12.83], [0.3, 8.54], [5.0, 8.54], [4.63, 7.06], [7.58, 5.3], [10.62, 5.3]];
+const RDC_FOOT = [[10.62, 0], [16.02, 0], [16.02, 12.83], [0, 12.83], [0, 7.76], [3.58, 5.68], [4.28, 6.92], [7.58, 5.05], [10.62, 5.05]];
 const R1_FOOT = [[10.62, 0], [16.02, 0], [16.02, 12.83], [5.15, 12.83], [5.15, 8.54], [10.62, 8.54]];
 
 const FLOORS = {
   rdc: {
-    title: 'Rez-de-chaussée', short: 'RDC', view: [-1.6, -2.4, 19.8, 18.6],
+    title: 'Rez-de-chaussée', short: 'RDC', view: [-2.7, -2.2, 21.0, 20.6],
     rooms: [
-      { id: 'salon', name: 'Salon et pro shop', tag: 'Salon · pro shop', old: 'accueil + lounge', m2: '52,4 m² avec l\'accueil', fin: 'pl', label: [3.9, 10.0], poly: R(0.3, 8.54, 7.28, 4.29), pairs: ['salon'],
+      { id: 'salon', name: 'Salon et pro shop', tag: 'Salon · pro shop', old: 'accueil + lounge', m2: '52,4 m² avec l\'accueil', fin: 'pl', label: [2.5, 9.9], poly: [[0, 7.76], [3.58, 5.68], [4.22, 6.8], [3.64, 7.09], [4.36, 8.43], [5.17, 8.43], [5.17, 12.83], [0, 12.83]], pairs: ['salon'],
         desc: 'L\'espace d\'accueil devient un salon et une boutique : textiles, raquettes et chaussures.',
         changes: ['Cheminée en pierre et télévision conservées', 'Panneau Eylap, blanc sur beige', 'Portants pour les textiles, chaussures padel et tennis', 'Machine à corder déplacée ici, au pied de la cheminée', 'Déco-clim alu gris'] },
-      { id: 'accueil', name: 'Accueil et cuisine', tag: 'Accueil', old: 'accueil + lounge', m2: '', fin: 'pl', label: [9.45, 10.5], poly: R(7.58, 8.54, 4.17, 4.29), pairs: ['accueil-bar'],
+      { id: 'accueil', name: 'Accueil et cuisine', tag: 'Accueil', old: 'accueil + lounge', m2: '', fin: 'pl', label: [8.1, 10.4], poly: R(5.17, 8.54, 6.29, 4.29), pairs: ['accueil-bar'],
         desc: 'Le comptoir d\'accueil, ouvert sur le salon. La cuisine est juste derrière lui, sans mur entre les deux.',
-        changes: ['Carrelage existant conservé et nettoyé', 'Comptoir avec retour, moins luxueux', 'Caisse et système de réservation sur le comptoir, deux tabourets', 'Lames en composite le long du bar', 'Logos et « TC Bandol Tennis Padel » plus petits, en gris foncé', 'Étagères à bouteilles au mur', 'Un poste PC à l\'angle droit du comptoir'] },
-      { id: 'cuisine', name: 'Cuisine', tag: 'Cuisine', old: 'cuisine', m2: '20,6 m²', fin: 'ti', label: [14.0, 11.85], poly: R(11.75, 8.54, 4.85, 4.29), pairs: ['accueil-bar'],
+        changes: ['Carrelage existant conservé et nettoyé', 'Comptoir avec retour vers la cuisine', 'Caisse et système de réservation sur le comptoir, deux tabourets', 'Deux tireuses à bière', 'Lames en composite le long du bar', 'Logos et « TC Bandol Tennis Padel » en gris foncé, sur le mur derrière le comptoir', 'Étagères à bouteilles au mur', 'Un poste PC à l\'angle droit du comptoir'] },
+      { id: 'cuisine', name: 'Cuisine', tag: 'Cuisine', old: 'cuisine', m2: '20,6 m²', fin: 'ti', label: [13.6, 11.7], poly: [[11.46, 7.6], [13.2, 7.6], [13.2, 8.54], [16.02, 8.54], [16.02, 12.83], [11.46, 12.83]], pairs: ['accueil-bar'],
         desc: 'La cuisine, derrière le comptoir d\'accueil, ouverte sur lui.',
         changes: ['Appareils de cuisine, frigo et plan de préparation', 'Armoire froide pour les boissons', 'Stock de boissons et alimentaires déplacés en réserve', 'Fût de bière déplacé en réserve'] },
-      { id: 'reserve', name: 'Back-office / réserve', tag: 'Back-office', old: 'bureau derrière la cheminée', m2: '6,6 m²', fin: 'ti', label: [6.2, 7.3], poly: [[4.63, 7.06], [7.58, 5.3], [7.58, 8.54], [5.0, 8.54]], pairs: [],
+      { id: 'reserve', name: 'Back-office / réserve', tag: 'Back-office / réserve', old: 'bureau derrière la cheminée', m2: '6,6 m²', fin: 'ti', label: [6.2, 7.3], poly: [[4.66, 6.7], [7.58, 5.05], [7.58, 8.54], [5.17, 8.54], [5.17, 7.44]], pairs: [],
         desc: 'L\'ancien bureau devient le back-office et la réserve : stock de la cuisine et du pro shop, fûts de bière.',
-        changes: ['Rayonnages de stockage', 'Fûts et boissons déplacés ici', 'De plain-pied avec la cuisine'] },
-      { id: 'pmr', name: 'Sanitaire PMR : douche, lavabo, WC', tag: 'Sanitaire PMR', old: 'WC + rangement', m2: '8,0 m² (6,3 + 1,7)', fin: 'ti', label: [9.15, 6.25], poly: R(7.58, 5.3, 3.04, 3.24), pairs: ['sanitaires'],
+        changes: ['Stockage sécurisé : matériel sportif et réserve bar', 'Rayonnages de stockage', 'Fûts et boissons déplacés ici', 'De plain-pied avec la cuisine'] },
+      { id: 'pmr', name: 'Sanitaire PMR : douche, lavabo, WC', tag: 'Sanitaire PMR', old: 'WC + rangement', m2: '8,0 m² (6,3 + 1,7)', fin: 'ti', label: [9.15, 6.25], poly: R(7.58, 5.05, 3.04, 3.49), pairs: ['sanitaires'],
         desc: 'Un seul sanitaire accessible, mixte, ouvert sur l\'extérieur. Le mur du rangement est démoli pour gagner la place.',
         changes: ['Mur du rangement démoli : 6,3 + 1,7 = 8,0 m²', 'Douche de plain-pied avec siège et barres d\'appui', 'WC avec espace de transfert latéral', 'Accessibilité fauteuil au lavabo', 'Cloisons en gris, comme les menuiseries'] },
-      { id: 'rampe', name: 'Accès PMR', old: 'extérieur', m2: '', ext: true, fin: 'ti', label: [8.4, 4.35], poly: [[10.62, 3.55], [7.6, 3.55], [4.2, 5.6], [4.63, 7.06], [7.58, 5.3], [10.62, 5.3]], pairs: ['allee', 'clim'],
+      { id: 'rampe', name: 'Accès sanitaire PMR', old: 'extérieur', m2: '', ext: true, fin: 'ti', label: [8.4, 4.35], poly: [[10.62, 3.55], [7.4, 3.55], [3.75, 5.62], [4.28, 6.92], [7.58, 5.05], [10.62, 5.05]], pairs: ['allee', 'clim'],
         desc: 'Le cheminement accessible qui mène au sanitaire PMR, depuis la terrasse latérale.', changes: ['Rampe d\'accès PMR', 'Sol stable et sans ressaut'] },
-      { id: 'dgt', name: 'Dégagement', old: 'dgt', m2: '3,8 m²', fin: 'ti', label: [12.9, 8.12], poly: R(10.62, 7.6, 4.28, .94), pairs: [],
-        desc: 'Depuis l\'accueil, il mène aux deux vestiaires et à l\'escalier du R+1.', changes: ['Signalétique « Accès vestiaires, sanitaires hommes, femmes »'] },
-      { id: 'vestF', name: 'Vestiaire femmes', tag: 'Vestiaire F', old: 'vestiaires / douches', m2: '13,7 m²', fin: 'ti', label: [11.8, 5.2], poly: R(10.62, 2.86, 2.36, 4.74), pairs: ['couloir-femmes'],
+      { id: 'dgt', name: 'Dégagement', old: 'dgt', m2: '3,8 m²', fin: 'ti', label: [12.9, 7.2], poly: [[10.62, 6.76], [14.9, 6.76], [14.9, 7.6], [11.46, 7.6], [11.46, 8.54], [10.62, 8.54]], pairs: [],
+        desc: 'Depuis l\'accueil, il mène aux deux vestiaires H/F et à l\'escalier du R+1.', changes: ['Signalétique « Accès vestiaires, sanitaires hommes, femmes »'] },
+      { id: 'vestF', name: 'Vestiaire femmes', tag: 'Vestiaire F', old: 'vestiaires / douches', m2: '13,7 m² avec les douches', fin: 'ti', label: [11.8, 4.8], poly: R(10.62, 2.86, 2.36, 3.9), pairs: ['couloir-femmes'],
         desc: 'Vestiaire séparé, qui mène aux douches femmes.', changes: ['Casiers', 'Bancs et patères', 'Frigo et fût de bière retirés'] },
       { id: 'douchesF', name: 'Douches femmes', tag: 'Douches F', old: 'vestiaires / douches', m2: '3 cabines', fin: 'ti', label: [11.2, 1.45], poly: R(10.62, 0, 2.53, 2.86), pairs: ['cabines-pmr', 'douche'],
         desc: 'Au bout du vestiaire femmes, trois cabines avec douche.', changes: ['3 douches', 'Faïence et sol antidérapant'] },
-      { id: 'vestH', name: 'Vestiaire hommes', tag: 'Vestiaire H', old: 'vestiaires / douches', m2: '13,9 m²', fin: 'ti', label: [13.92, 5.2], poly: R(12.98, 2.86, 1.92, 4.74), pairs: ['couloir-hommes'],
+      { id: 'vestH', name: 'Vestiaire hommes', tag: 'Vestiaire H', old: 'vestiaires / douches', m2: '13,9 m² avec les douches', fin: 'ti', label: [13.92, 4.8], poly: R(12.98, 2.86, 1.92, 3.9), pairs: ['couloir-hommes'],
         desc: 'Vestiaire séparé, qui mène aux douches hommes.', changes: ['Casiers', 'Bancs et patères', 'Frigo et fût de bière retirés'] },
       { id: 'douchesH', name: 'Douches hommes', tag: 'Douches H', old: 'vestiaires / douches', m2: '3 cabines', fin: 'ti', label: [13.6, 1.45], poly: R(13.15, 0, 2.87, 2.86), pairs: ['cabines-pmr', 'douche'],
         desc: 'Au bout du vestiaire hommes, trois cabines avec douche.', changes: ['3 douches', 'Faïence et sol antidérapant'] },
-      { id: 'esc', name: 'Escalier et local technique', tag: 'Escalier', old: 'esc. + loc. tech', m2: '7,5 m²', label: [15.45, 8.05], poly: R(14.9, 2.86, 1.12, 5.68), pairs: [],
+      { id: 'esc', name: 'Escalier vers R+1', tag: 'Escalier', old: 'esc. + loc. tech', m2: '7,5 m²', label: [15.45, 8.05], poly: R(14.9, 2.86, 1.12, 5.68), pairs: [],
         desc: 'L\'escalier existant est conservé, il monte au R+1.', changes: ['Escalier conservé', 'Marches en vinyle souple beige foncé'] },
-      { id: 'terrasse1', name: 'Terrasse avant et entrée', tag: 'Terrasse avant', old: 'extérieur', m2: '≈ 70 m² (existant : 42,4 m²)', ext: true, fin: 'dk', label: [4.2, 13.9], poly: R(0.3, 12.83, 16.3, 2.1), pairs: ['entree'],
-        desc: 'La terrasse devant le club house et l\'entrée du salon et de l\'accueil.', changes: ['Terrasse agrandie, en composite beige', 'Rampe d\'accès PMR vers l\'accueil', 'Façade en pierre apparente et béton clair', 'Garde-corps en verre', 'Menuiseries en aluminium gris'] },
+      { id: 'terrasse1', name: 'Terrasse avant et entrée', tag: 'Terrasse avant', old: 'extérieur', m2: '≈ 70 m² (existant : 42,4 m²)', ext: true, fin: 'dk', label: [10.6, 15.2], poly: [[0, 12.83], [16.6, 12.83], [16.6, 17.4], [5.17, 17.4], [5.17, 16.3], [-1.6, 16.3], [-1.6, 14.9], [0, 14.9]], pairs: ['entree'],
+        desc: 'La terrasse devant le club house et l\'entrée du salon et de l\'accueil.', changes: ['Terrasse agrandie, en composite beige', 'Tables hautes mange-debout et tabourets', 'Rampe d\'accès PMR à l\'angle du porche, avec logo fauteuil blanc au sol', 'Façade en pierre apparente et béton clair', 'Garde-corps en verre', 'Menuiseries en aluminium gris'] },
     ],
     walls: [
-      [10.62, 0, 16.02, 0, E], [16.02, 0, 16.02, 8.54, E], [16.02, 8.54, 16.6, 8.54, E], [16.6, 8.54, 16.6, 12.83, E], [16.6, 12.83, 0.3, 12.83, E],
-      [0.3, 12.83, 0.3, 8.54, E], [0.3, 8.54, 5.0, 8.54, E], [5.0, 8.54, 16.02, 8.54, .2], [4.63, 7.06, 5.0, 8.54, E], [4.63, 7.06, 7.58, 5.3, E],
-      [7.58, 5.3, 10.62, 5.3, E], [7.58, 5.3, 7.58, 8.54, .2], [10.62, 0, 10.62, 8.54, E],
-      [10.62, 2.86, 16.02, 2.86, .18], [13.15, 0, 13.15, 2.86, .08], [12.98, 2.86, 12.98, 7.6, .1], [10.62, 7.6, 14.9, 7.6, .1], [14.9, 2.86, 14.9, 8.54, .12],
+      [10.62, 0, 16.02, 0, E], [16.02, 0, 16.02, 12.83, E], [16.02, 12.83, 0, 12.83, E],
+      [0, 12.83, 0, 7.76, E], [0, 7.76, 3.58, 5.68, E], [3.58, 5.68, 4.28, 6.92, E], [4.28, 6.92, 7.58, 5.05, E], [7.58, 5.05, 10.62, 5.05, E],
+      [5.17, 8.54, 10.62, 8.54, E], [10.62, 8.54, 11.46, 8.54, .2], [7.58, 5.05, 7.58, 8.54, .25], [10.62, 0, 10.62, 8.54, E],
+      [11.46, 7.6, 11.46, 10.2, .22], [11.46, 7.6, 14.9, 7.6, .2], [13.2, 7.6, 13.2, 8.54, .1], [13.2, 8.54, 16.02, 8.54, .2],
+      [10.62, 2.86, 16.02, 2.86, .18], [13.15, 0, 13.15, 2.86, .08], [12.98, 2.86, 12.98, 6.76, .1], [10.62, 6.76, 14.9, 6.76, .1], [14.9, 2.86, 14.9, 8.54, .12],
     ],
+    // the porch: the rear wall runs on as a screen, and two stone walls carry the eaves
+    porch: [[0, 7.76, -1.72, 8.76, .25], [0, 12.83, 0, 14.86, .3], [5.0, 12.83, 5.0, 15.0, .3]],
+    chimney: [[3.64, 7.09], [4.66, 6.52], [5.21, 7.44], [5.21, 8.43], [4.36, 8.43]],
     openings: [
-      { a: [14.95, 0], b: [15.85, 0], t: E, k: 'win' },
-      { a: [1.2, 12.83], b: [4.4, 12.83], t: E, k: 'win' }, { a: [6.9, 12.83], b: [10.5, 12.83], t: E, k: 'win' }, { a: [13.6, 12.83], b: [15.4, 12.83], t: E, k: 'win' },
-      { a: [0.3, 9.6], b: [0.3, 11.8], t: E, k: 'win' },
+      { a: [14.95, 0], b: [15.85, 0], t: E, k: 'win' }, { a: [10.62, 0.4], b: [10.62, 2.6], t: E, k: 'win' },
+      { a: [1.2, 12.83], b: [4.4, 12.83], t: E, k: 'win' }, { a: [6.78, 12.83], b: [10.29, 12.83], t: E, k: 'win' }, { a: [10.95, 12.83], b: [14.55, 12.83], t: E, k: 'win' },
+      { a: [0, 9.6], b: [0, 11.8], t: E, k: 'win' }, { a: [0.45, 7.499], b: [2.55, 6.278], t: E, k: 'win' },
+      { a: [16.02, 9.6], b: [16.02, 12.4], t: E, k: 'win', arch: true },
+      { a: [3.727, 5.94], b: [4.107, 6.614], t: E, k: 'door', s: -1 },
       { a: [16.02, 3.05], b: [16.02, 3.95], t: E, k: 'door', s: -1 },
       { a: [8.1, 12.83], b: [9.7, 12.83], t: E, k: 'door2', s: -1 },
-      { a: [12.5, 12.83], b: [13.4, 12.83], t: E, k: 'door', s: -1 },
-      { a: [5.6, 8.54], b: [7.2, 8.54], t: .2, k: 'door2', s: 1 },
-      { a: [10.72, 8.54], b: [11.6, 8.54], t: .2, k: 'door', s: 1 },
-      { a: [10.45, 5.3], b: [9.55, 5.3], t: E, k: 'door', s: 1 },
+      { a: [11.6, 12.83], b: [12.5, 12.83], t: E, k: 'door', s: -1 },
+      { a: [5.63, 8.54], b: [7.1, 8.54], t: E, k: 'door2', s: 1 },
+      { a: [10.74, 8.54], b: [11.35, 8.54], t: .2, k: 'open' },
+      { a: [10.45, 5.05], b: [9.55, 5.05], t: E, k: 'door', s: 1 },
       { a: [10.9, 2.86], b: [11.64, 2.86], t: .18, k: 'open' }, { a: [13.35, 2.86], b: [14.1, 2.86], t: .18, k: 'open' },
-      { a: [11.2, 7.6], b: [12.0, 7.6], t: .1, k: 'door', s: -1 }, { a: [13.5, 7.6], b: [14.3, 7.6], t: .1, k: 'door', s: -1 },
-      { a: [14.9, 8.46], b: [14.9, 7.68], t: .12, k: 'door', s: -1 },
+      { a: [11.2, 6.76], b: [12.0, 6.76], t: .1, k: 'door', s: -1 }, { a: [13.5, 6.76], b: [14.3, 6.76], t: .1, k: 'door', s: -1 },
+      { a: [14.9, 7.5], b: [14.9, 6.84], t: .12, k: 'door', s: -1 },
     ],
     demo: [[7.58, 7.9, 10.62, 7.9, .08], [7.58, 6.75, 9.1, 6.75, .08]],
-    notes: [[9.72, 7.72, 'murs démolis', 'middle']],
+    notes: [[9.72, 7.72, 'murs démolis', 'middle'], [-1.65, 16.62, 'rampe PMR', 'middle']],
     furniture: (g) => {
       // salon and pro shop
-      rack(g, 0.7, 8.66, 3.6, .45); shelf(g, 0.43, 9.6, .4, 2.6, 5);
-      box(g, 2.2, 10.35, 1.3, .8); box(g, 0.95, 11.95, .6, .6); circ(g, 1.25, 12.25, .18);
-      sofa(g, 4.6, 11.95, 2.0, .75); box(g, 5.05, 11.0, 1.1, .55); sofa(g, 4.5, 10.05, .75, .75, 1); sofa(g, 6.35, 10.05, .75, .75, 1);
-      // accueil counter (with return) and the kitchen behind it
-      box(g, 11.15, 9.25, .6, 2.9); box(g, 10.1, 11.55, 1.05, .6); line(g, 11.05, 9.25, 11.05, 11.45, 'ds'); line(g, 10.1, 11.45, 11.05, 11.45, 'ds');
-      box(g, 12.0, 8.66, 3.9, .6); box(g, 15.9, 9.0, .58, 3.6); xbox(g, 12.0, 8.66, .7, .62);
-      basin(g, 15.95, 9.7, .48, .7); [[16.08, 11.45], [16.32, 11.45], [16.08, 11.75], [16.32, 11.75]].forEach(([x, y]) => circ(g, x, y, .08));
-      box(g, 13.2, 10.3, 1.6, .8);
+      const back = el('g', { transform: 'translate(0 7.76) rotate(-30.16)' }, g);
+      rack(back, .5, .2, 1.5, .42); rack(back, 2.2, .2, 1.0, .42);
+      el('polygon', { points: pts(FLOORS.rdc.chimney), class: 'wh' }, g);
+      line(g, 3.92, 7.32, 4.42, 8.24); box(el('g', { transform: 'translate(3.55 8.15) rotate(61.7)' }, g), -.35, -.2, .85, .4);
+      sofa(g, 2.33, 11.75, 2.25, .85); box(g, 2.75, 10.72, 1.2, .6); sofa(g, 1.68, 10.33, .75, .75, 1); sofa(g, 4.18, 10.18, .75, .75, 1);
+      shelf(g, 5.28, 12.3, 1.4, .36, 4); line(g, 4.95, 8.6, 4.95, 12.7, 'ds'); line(g, 5.4, 8.6, 5.4, 12.7, 'ds');
+      // accueil counter, its return towards the kitchen, and the shelves behind it
+      box(g, 10.2, 9.1, .6, 2.7); box(g, 10.8, 11.2, .95, .6); line(g, 10.1, 9.1, 10.1, 11.9, 'ds'); line(g, 10.1, 11.9, 11.75, 11.9, 'ds');
+      box(g, 11.18, 8.75, .16, 1.4); circ(g, 9.75, 9.8, .19); circ(g, 9.75, 10.75, .19); xbox(g, 7.6, 8.7, .75, .62);
+      box(g, 15.3, 9.35, .58, 3.0); basin(g, 15.35, 10.75, .48, .7); xbox(g, 15.2, 12.0, .68, .68); xbox(g, 14.4, 12.05, .65, .6);
+      box(g, 13.35, 8.68, 1.9, .6); [[13.62, 8.85], [13.88, 8.85], [13.62, 9.1], [13.88, 9.1]].forEach(([x, y]) => circ(g, x, y, .08));
+      box(g, 11.62, 7.75, 1.45, .6); box(g, 12.9, 10.35, 1.5, .7);
       // réserve: shelving and kegs
-      shelf(g, 7.05, 5.95, .42, 2.4, 4); [[5.4, 8.1], [5.85, 8.1], [6.3, 8.1]].forEach(([x, y]) => { circ(g, x, y, .2); circ(g, x, y, .1, 'lt'); });
+      shelf(g, 7.05, 5.95, .42, 2.4, 4); [[5.55, 6.92], [6.0, 6.92], [6.45, 6.92]].forEach(([x, y]) => { circ(g, x, y, .2); circ(g, x, y, .1, 'lt'); });
+      // front terrace: planter behind the porch wall, café and standing tables, head of the ramp
+      box(g, 5.3, 12.97, 1.2, 1.9, 'lt'); for (const [x, y] of [[7.25, 14], [10.45, 14.1], [14, 14.1]]) { circ(g, x, y, .38, 'wh'); chair(g, x, y - .62, 0); chair(g, x, y + .62, 180); }
+      for (const [x, y] of [[7.35, 16.05], [9.85, 16.05], [12.35, 16.05], [14.85, 16.05]]) { circ(g, x, y, .33, 'wh'); [0, 1, 2, 3].forEach((i) => circ(g, x + .62 * Math.cos(i * Math.PI / 2), y + .62 * Math.sin(i * Math.PI / 2), .16, 'wh')); }
+      sofa(g, 2.6, 13.1, 1.7, .7); box(g, 2.9, 14.1, 1.0, .45);
+      line(g, 0, 16.3, 5.17, 16.3, 'lt'); line(g, -1.6, 14.9, -2.7, 14.9); line(g, -1.6, 16.3, -2.7, 16.3); line(g, -1.7, 15.6, -2.6, 15.6); line(g, -2.6, 15.6, -2.4, 15.45); line(g, -2.6, 15.6, -2.4, 15.75);
       // sanitaire PMR
       xbox(g, 7.69, 7.54, 1.2, .9); box(g, 7.72, 7.62, .42, .42, 'ds'); line(g, 7.75, 7.45, 8.6, 7.45); line(g, 7.75, 7.45, 7.75, 7.3);
       wc(g, 10.0, 8.44, 0); box(g, 8.98, 7.12, .8, 1.3, 'ds'); line(g, 10.42, 7.5, 10.42, 8.2);
@@ -426,13 +446,13 @@ const FLOORS = {
         line(g, 12.5, a, 12.5, b, 'ds');
       });
       // vestiaires: lockers and benches
-      lockers(g, 10.74, 3.3, .45, 3.6, 8); box(g, 12.45, 3.7, .4, 2.8);
-      box(g, 13.08, 3.7, .4, 2.8); lockers(g, 14.38, 3.3, .45, 3.6, 8);
+      lockers(g, 10.74, 3.05, .45, 3.0, 7); box(g, 12.45, 3.4, .4, 2.5);
+      box(g, 13.08, 3.4, .4, 2.5); lockers(g, 14.38, 3.05, .45, 3.0, 7);
       stairs(g, 15.0, 3.1, .9, 4.3, 14);
     },
   },
   r1: {
-    title: 'R+1', short: 'R+1', view: [-1.6, -2.4, 19.8, 17.6],
+    title: 'R+1', short: 'R+1', view: [-2.7, -2.2, 21.0, 18.6],
     rooms: [
       { id: 'palier', name: 'Palier', old: 'circulation', m2: '10,3 m²', fin: 'pl', label: [14.9, 3.75], poly: [[13.77, 2.86], [16.02, 2.86], [16.02, 9.55], [11.74, 9.55], [11.74, 8.54], [13.77, 8.54]], pairs: ['palier'],
         desc: 'L\'escalier existant arrive ici et dessert toutes les pièces du R+1.', changes: ['Escalier conservé', 'Sol en vinyle souple beige foncé', 'Murs blancs'] },
@@ -444,28 +464,29 @@ const FLOORS = {
       { id: 'perso', name: 'Sanitaire et vestiaire du personnel', tag: 'Personnel', old: 'sanitaires', m2: '6,6 m²', fin: 'ti', label: [12.2, 7.55], poly: R(10.62, 6.0, 3.15, 2.54), pairs: ['vestiaires-etage'],
         desc: 'Toilettes et casiers pour le personnel, sans douche. La porte vitrée vers la terrasse est condamnée.', changes: ['Casiers', 'WC et lavabo', 'Porte vers la terrasse condamnée'] },
       { id: 'direction', name: 'Bureau de direction et éducateurs sportifs', tag: 'Direction', old: 'espace 1', m2: '11,8 m²', fin: 'pl', label: [14.0, 1.95], poly: R(11.97, 0, 4.05, 2.86), pairs: ['bureau'],
-        desc: 'Bureau pour la direction et les éducateurs sportifs, donnant sur le balcon 1 par la baie coulissante.', changes: ['Postes de travail', 'Sol en vinyle souple beige foncé', 'Murs blancs'] },
+        desc: 'Bureau pour la direction et les éducateurs sportifs, donnant sur le balcon 1 par la baie coulissante.', changes: ['Cloison et porte côté palier', 'Postes de travail', 'Sol en vinyle souple beige foncé', 'Murs blancs'] },
       { id: 'balcon1', name: 'Balcon 1', old: 'balcon 1', m2: '2,6 m²', ext: true, fin: 'ti', label: [11.3, 1.05], poly: R(10.62, 0, 1.35, 2.04), pairs: ['bureau'],
-        desc: 'Petite loggia du bureau de direction, dans le volume du bâtiment.', changes: ['Sol en composite beige', 'Garde-corps repeint'] },
-      { id: 'admin', name: 'Salle administrative ?', tag: 'Administratif ?', old: 'espace 2', m2: '10,2 m²', fin: 'pl', label: [12.2, 3.75], poly: [[10.62, 2.04], [11.97, 2.04], [11.97, 2.86], [13.77, 2.86], [13.77, 6.0], [10.62, 6.0]], pairs: [],
-        desc: 'Usage à confirmer avec Pierre. Donnant sur la terrasse, dans le même esprit que le bureau de direction.', changes: ['Usage à confirmer', 'Porte existante vers la terrasse', 'Sol en vinyle souple beige foncé, murs blancs'] },
-      { id: 'terrasse', name: 'Terrasse', old: 'terrasse', m2: '25 m²', ext: true, fin: 'ha', label: [8.3, 6.0], poly: [[10.62, 3.97], [7.1, 3.97], [3.95, 5.7], [5.0, 8.54], [10.62, 8.54]], pairs: ['terrasse-haut'],
+        desc: 'Balcon 1 du bureau de direction, dans le volume du bâtiment.', changes: ['Sol en composite beige', 'Muret plein conservé, repeint en beige'] },
+      { id: 'admin', name: 'Salle administrative', tag: 'Administratif', old: 'espace 2', m2: '10,2 m²', fin: 'pl', label: [12.2, 3.75], poly: [[10.62, 2.04], [11.97, 2.04], [11.97, 2.86], [13.77, 2.86], [13.77, 6.0], [10.62, 6.0]], pairs: [],
+        desc: 'Donnant sur la terrasse, dans le même esprit que le bureau de direction.', changes: ['Bureau avec ordinateur', 'Armoires de rangement', 'Porte existante vers la terrasse', 'Sol en vinyle souple beige foncé, murs blancs'] },
+      { id: 'terrasse', name: 'Terrasse', old: 'terrasse', m2: '25 m²', ext: true, fin: 'ha', label: [8.3, 6.0], poly: [[10.62, 3.9], [7.2, 3.9], [4.22, 5.6], [5.21, 7.44], [5.21, 8.54], [10.62, 8.54]], pairs: ['terrasse-haut'],
         desc: 'Seule l\'étanchéité est refaite. Accès depuis la salle administrative et la salle de réception.',
-        changes: ['Rénovation de l\'étanchéité', 'Garde-corps en verre', 'Murs peints en blanc'] },
+        changes: ['Rénovation de l\'étanchéité', 'Garde-corps existant conservé, repeint en noir', 'Brise-vue vert retiré', 'Murs peints en blanc'] },
     ],
     walls: [
       [10.62, 0, 16.02, 0, E], [16.02, 0, 16.02, 12.83, E], [16.02, 12.83, 5.15, 12.83, E], [5.15, 8.54, 10.62, 8.54, E], [10.62, 8.54, 13.77, 8.54, .2],
-      [7.02, 8.54, 7.02, 12.83, .2], [10.62, 2.04, 10.62, 8.54, E], [10.62, 2.04, 11.97, 2.04, E], [11.97, 0, 11.97, 2.86, .2], [11.97, 2.86, 13.77, 2.86, .2],
+      [7.02, 8.54, 7.02, 12.83, .2], [10.62, 2.04, 10.62, 8.54, E], [10.62, 2.04, 11.97, 2.04, E], [11.97, 0, 11.97, 2.86, .2], [11.97, 2.86, 13.77, 2.86, .2], [13.77, 2.86, 16.02, 2.86, .12],
       [13.77, 2.86, 13.77, 8.54, .12], [10.62, 6.0, 13.77, 6.0, .1], [11.74, 8.54, 11.74, 9.55, .1], [11.74, 9.55, 16.02, 9.55, .1],
     ],
     openings: [
-      { a: [13.2, 0], b: [14.6, 0], t: E, k: 'win' }, { a: [16.02, 3.6], b: [16.02, 5.2], t: E, k: 'win' }, { a: [15.1, 12.83], b: [15.9, 12.83], t: E, k: 'win' },
+      { a: [13.2, 0], b: [14.6, 0], t: E, k: 'win' }, { a: [16.02, 3.6], b: [16.02, 5.2], t: E, k: 'win' }, { a: [15.1, 12.83], b: [15.9, 12.83], t: E, k: 'win' }, { a: [6.8, 12.83], b: [6.94, 12.83], t: E, k: 'win' },
       { a: [7.02, 8.8], b: [7.02, 12.1], t: .2, k: 'win' }, { a: [11.97, 0.2], b: [11.97, 1.95], t: .2, k: 'win' },
       { a: [7.3, 8.54], b: [8.2, 8.54], t: E, k: 'door', s: 1, isNew: true },
       { a: [7.02, 9.0], b: [7.02, 9.9], t: .2, k: 'door', s: 1 },
       { a: [11.97, 1.1], b: [11.97, 1.9], t: .2, k: 'door', s: -1 },
       { a: [10.62, 4.1], b: [10.62, 5.0], t: E, k: 'door', s: 1 },
       { a: [10.62, 6.4], b: [10.62, 7.3], t: E, k: 'shut' },
+      { a: [13.93, 2.86], b: [14.73, 2.86], t: .12, k: 'door', s: -1 },
       { a: [13.77, 5.75], b: [13.77, 4.95], t: .12, k: 'door', s: -1 },
       { a: [13.77, 7.85], b: [13.77, 7.1], t: .12, k: 'door', s: -1 },
       { a: [12.5, 9.55], b: [13.3, 9.55], t: .1, k: 'door', s: 1 },
@@ -473,7 +494,7 @@ const FLOORS = {
     demo: [[11.74, 9.55, 11.74, 12.83, .1]],
     notes: [[11.9, 12.62, 'cloison démolie', 'start', -90], [7.75, 8.15, 'porte nouvelle', 'middle'], [10.38, 6.88, 'porte condamnée', 'end']],
     ghosts: [[9.38, 12.48, 'ex-espace 3 · 16,8 m²'], [14.1, 12.48, 'ex-espace 4 · 12,2 m²']],
-    roof: [[0.3, 8.2], [3.95, 5.7], [5.0, 8.54], [5.15, 8.54], [5.15, 12.83], [0.3, 12.83]],
+    roof: [[-2.07, 8.35], [3.78, 4.96], [4.66, 6.52], [5.17, 7.44], [5.17, 15.18], [-2.07, 15.18]],
     furniture: (g) => {
       // salle de réception: one long table for 19
       box(g, 8.4, 10.6, 6.2, 1.0);
@@ -482,31 +503,33 @@ const FLOORS = {
       // direction: three desks under the window
       [12.3, 13.75, 15.2].forEach((x) => { box(g, x - .1, .14, 1.0, .65); chair(g, x + .4, 1.12, 180); });
       // salle administrative
-      box(g, 11.0, 5.3, 1.6, .62); chair(g, 11.8, 4.95, 180); shelf(g, 12.1, 2.96, 1.5, .38, 3);
+      box(g, 11.0, 5.3, 1.6, .62); box(g, 11.6, 5.55, .5, .1); chair(g, 11.8, 4.95, 180); lockers(g, 12.1, 2.96, 1.55, .42, 3, true);
       // personnel: lockers, bench, WC, washbasin
       lockers(g, 11.3, 6.06, 2.0, .45, 4, true); box(g, 11.4, 6.95, 1.6, .32); wc(g, 13.25, 8.44, 0); basin(g, 10.75, 7.55, .45, .6);
       stairs(g, 14.8, 4.9, 1.0, 2.9, 10);
       // balconies, railings, chimney
       line(g, 5.15, 8.54, 5.15, 12.83, 'rl'); line(g, 5.22, 8.54, 5.22, 12.83, 'rl');
       line(g, 10.62, 0, 10.62, 2.04, 'rl'); line(g, 10.69, 0, 10.69, 2.04, 'rl');
-      line(g, 10.62, 3.97, 7.1, 3.97, 'rl'); line(g, 7.1, 3.97, 3.95, 5.7, 'rl');
-      el('polygon', { points: pts([[3.5, 6.55], [4.45, 6.0], [5.05, 7.55], [4.1, 8.1]]), class: 'wh' }, g);
-      el('polygon', { points: pts([[3.85, 6.6], [4.4, 6.3], [4.75, 7.4], [4.2, 7.7]]) }, g);
+      line(g, 10.62, 3.9, 7.2, 3.9, 'rl'); line(g, 7.2, 3.9, 4.22, 5.6, 'rl');
+      line(g, 4.36, 8.43, -2.07, 15.18); // hip between the two slopes
+      el('polygon', { points: pts(FLOORS.rdc.chimney), class: 'wh' }, g);
+      el('polygon', { points: pts([[4.0, 7.18], [4.5, 6.9], [4.86, 7.5], [4.86, 7.95], [4.44, 7.95]]) }, g);
     },
   },
 };
 
 // Outdoor zones, in pixels of plan/abords.jpg (1040 × 1332, about 20 px per metre, north up).
 const EXT = [
-  { id: 'clubhouse', name: 'Façades et enseigne', tag: 'Club house', old: 'bâtiment existant', poly: null, label: [190, 395], pairs: ['entree'], desc: 'Façades en pierre apparente et béton clair, menuiseries et pergola en aluminium gris.', changes: ['Pierre apparente en partie basse, béton clair au-dessus', 'Garde-corps en verre sur la terrasse', 'Logos TC Bandol et Padel Horizon en gris foncé, au-dessus de l\'enseigne', 'Déco-clim alu gris'] },
-  { id: 'terrasse1', name: 'Terrasse avant', old: 'terrasse 1', m2: '≈ 70 m² (existant : 42,4 m²)', fin: 'dk', poly: R(309, 232, 83, 324), label: [352, 330], vert: true, pairs: ['entree'], desc: 'La terrasse devant l\'entrée du salon et de l\'accueil.', changes: ['Terrasse agrandie, en composite beige', 'Garde-corps en verre', 'Rampe d\'accès PMR vers l\'accueil'] },
-  { id: 'entree', name: 'Entrée du salon', old: 'entrée', pin: [322, 488], label: [352, 470], pairs: ['entree'], desc: 'L\'entrée du salon, de l\'accueil et de la cuisine.', changes: ['Logos en gris foncé'] },
-  { id: 'acces', name: 'Accès PMR', old: 'allée latérale', fin: 'ti', poly: [[122, 348], [158, 348], [158, 460], [190, 474], [221, 466], [221, 600], [180, 600], [180, 492], [150, 474], [122, 424]], label: [140, 520], pairs: ['allee', 'clim'], desc: 'L\'allée en graviers, avec le cheminement accessible vers le sanitaire PMR.', changes: ['Dalles conservées pour les fauteuils', 'Rampe d\'accès PMR', 'Quelques plantations'] },
-  { id: 'terrasse2', name: 'Terrasse latérale', old: 'terrasse 2', m2: '≈ 53 m² (existant : 24,3 m²)', fin: 'dk', poly: R(200, 560, 140, 128), label: [270, 615], pairs: ['laterale'], desc: 'La terrasse sous pergola, avec le baby-foot sous l\'auvent.', changes: ['Pergola en aluminium gris', 'Terrasse en composite beige', 'Baby-foot conservé'] },
-  { id: 'scooters', name: 'Parking vélos et scooters', tag: 'Vélos · scooters', old: 'sous les pins', fin: 'hx', poly: R(185, 880, 120, 86), label: [245, 990], pairs: ['scooters'], desc: 'Déplacé sous l\'arbre, sur des dalles alvéolées grises perméables.', changes: ['Dalles alvéolées grises', 'Arceaux antivol pour les vélos', 'Places scooters sans marquage au sol', 'Le pin reste en place'] },
-  { id: 'extension', name: 'Terrasse sous les pins', tag: 'Sous les pins', old: 'parking deux-roues', m2: '≈ 45 m²', fin: 'dk', poly: R(208, 688, 132, 130), label: [274, 752], pairs: ['pins'], desc: 'À la place de l\'ancien parking deux-roues, la terrasse continue sous les pins, sans parasol.', changes: ['Terrasse en composite beige', 'Tables et chaises en aluminium gris', 'Les pins restent en place'] },
+  { id: 'clubhouse', name: 'Façades et enseigne', tag: 'Club house', old: 'bâtiment existant', poly: null, label: [190, 395], pairs: ['entree'], desc: 'Façades en pierre apparente et béton clair, menuiseries et pergola en aluminium gris.', changes: ['Pierre apparente en partie basse, béton clair au-dessus', 'Garde-corps en verre sur la terrasse', 'Enseigne lumineuse : logos TC Bandol et Padel Horizon', 'Déco-clim alu gris'] },
+  { id: 'terrasse1', name: 'Terrasse avant', old: 'terrasse 1', m2: '≈ 70 m² (existant : 42,4 m²)', fin: 'dk', poly: [[307, 228], [398, 228], [398, 457], [376, 457], [376, 592], [348, 592], [348, 560], [307, 560]], label: [354, 330], vert: true, pairs: ['entree'], desc: 'La terrasse devant l\'entrée du salon et de l\'accueil.', changes: ['Terrasse agrandie, en composite beige', 'Garde-corps en verre', 'Tables hautes mange-debout et tabourets', 'Rampe d\'accès PMR à l\'angle du porche, avec logo fauteuil blanc au sol'] },
+  { id: 'entree', name: 'Entrée du salon', old: 'entrée', pin: [322, 488], label: [352, 470], pairs: ['entree'], desc: 'L\'entrée du salon, de l\'accueil et de la cuisine.', changes: ['Logos lumineux'] },
+  { id: 'acces', name: 'Accès sanitaire PMR', old: 'allée latérale', fin: 'ti', poly: [[122, 348], [158, 348], [158, 460], [190, 474], [221, 466], [221, 600], [180, 600], [180, 492], [150, 474], [122, 424]], label: [140, 520], pairs: ['allee', 'clim'], desc: 'L\'allée en dallage lisse, avec le cheminement accessible vers le sanitaire PMR.', changes: ['Dalles conservées pour les fauteuils', 'Rampe d\'accès PMR', 'Quelques plantations'] },
+  { id: 'terrasse2', name: 'Terrasse latérale', old: 'terrasse 2', m2: '≈ 53 m² (existant : 24,3 m²)', fin: 'dk', poly: R(178, 560, 164, 132), label: [270, 615], pairs: ['laterale'], desc: 'La terrasse latérale, en partie couverte par une pergola en aluminium, avec le baby-foot sous l\'auvent.', changes: ['Pergola en aluminium gris', 'Terrasse en composite beige', 'Baby-foot conservé'] },
+  { id: 'scooters', name: 'Parking vélos et scooters', tag: 'Vélos · scooters', old: 'sous les pins', fin: 'hx', poly: R(185, 880, 120, 86), label: [245, 990], pairs: ['scooters'], desc: 'Déplacé sous l\'arbre, sur des dalles alvéolaires grises perméables.', changes: ['Dalles alvéolaires grises', 'Arceaux antivol pour les vélos et les scooters', 'Places scooters sans marquage au sol', 'Le pin reste en place'] },
+  { id: 'boules', name: 'Terrain de boules', tag: 'Boules', old: 'massif', m2: '12 × 3 m', fin: 'gr', poly: R(259, 1016, 240, 60), label: [379, 1046], pairs: [], desc: 'Un terrain de boules dans les graviers, entre le parking des scooters et le padel, à la place des buissons.', changes: ['Terrain de 12 × 3 m, en graviers', 'Bordures en bois', 'Buissons retirés'] },
+  { id: 'extension', name: 'Terrasse sous les pins', tag: 'Sous les pins', old: 'parking deux-roues', m2: '≈ 45 m²', fin: 'dk', poly: R(204, 692, 140, 128), label: [274, 752], pairs: ['pins'], desc: 'À la place de l\'ancien parking deux-roues, la terrasse continue sous les pins, sans parasol.', changes: ['Terrasse en composite beige', 'Tables et chaises en aluminium gris', 'Les pins restent en place'] },
   { id: 'cour', name: 'Arrière-cour', old: 'cour, côté graviers', fin: 'gr', poly: R(52, 166, 246, 60), label: [175, 196], pairs: ['arriere-cour'], desc: 'La cour des livraisons, côté graviers, rangée.', changes: ['Graviers propres', 'Local poubelles habillé de composite', 'Façade en pierre apparente et béton clair', 'Filets verts conservés'] },
-  { id: 'cabanon', name: 'Cabanon près du terrain de padel n°1', tag: 'Cabanon', old: 'cabanon', fin: 'cl', poly: R(835, 1176, 120, 48), label: [895, 1158], pairs: ['cabanon'], desc: 'Entre les padels n°1 et n°2, dans le bouquet d\'arbres, le cabanon devient un conteneur habillé de bois, avec deux ouvertures de service.', changes: ['Conteneur habillé de bois', 'Deux comptoirs de service'] },
+  { id: 'cabanon', name: 'Cabanon près du terrain de padel n°1', tag: 'Cabanon', old: 'cabanon', fin: 'cl', poly: R(835, 1176, 120, 48), label: [895, 1158], pairs: ['cabanon'], desc: 'Entre les padels n°1 et n°2, dans le bouquet d\'arbres, le cabanon devient un conteneur habillé de bois, avec deux ouvertures de service.', changes: ['Conteneur habillé de bois', 'Deux comptoirs de service', 'Posé sur les gravillons, sans terrasse', 'Zone de stockage : matériel des éducateurs padel et brosseuse de moquette padel'] },
 ];
 const toSite = ([x, y]) => [50 + 20 * y, 560 - 20 * x]; // plan metres → abords pixels (the plan's +x points north)
 EXT[0].poly = RDC_FOOT.map(toSite);
@@ -618,7 +641,7 @@ function buildFloor(f) {
   F.rooms.forEach((r) => r.fin && el('polygon', { class: 'fin', points: pts(r.poly), fill: `url(#${r.fin}-${f})` }, G));
   hitAreas(G, F.rooms, f);
   FX = el('g', { class: 'fx' }, G); F.furniture(FX);
-  walls(el('g', {}, G), F.walls, F.openings, F.demo);
+  walls(el('g', {}, G), F.walls.concat(F.porch || []), F.openings, F.demo);
   (F.notes || []).forEach(([x, y, t, a, rot]) => { const n = el('text', { class: 'note', x: x * S, y: y * S, ...(rot ? { transform: `rotate(${rot} ${x * S} ${y * S})` } : {}) }, TL); n.style.textAnchor = a; n.textContent = t; });
   (F.ghosts || []).forEach(([x, y, t]) => { el('text', { class: 'ghost', x: x * S, y: y * S }, TL).textContent = t; });
   addLabels(TL, F.rooms, f, S);
@@ -652,6 +675,8 @@ function buildExt() {
   [[200, 560], [340, 560], [200, 688], [340, 688]].forEach(([x, y]) => box(px, x - 3, y - 3, 6, 6, 'wh'));
   for (let x = 198; x < 300; x += 20) el('path', { d: `M${x},${885} v14 a5,5 0 0 0 10,0 v-14` }, px);
   [[851, 1221], [905, 1221]].forEach(([x, y]) => { box(px, x, y, 30, 7, 'ds'); });
+  // access ramp along the forecourt, down to the south, with the wheelchair sign
+  box(px, 348, 592, 28, 98, 'wh'); line(px, 362, 600, 362, 682); line(px, 362, 682, 358, 674); line(px, 362, 682, 366, 674);
   box(px, 252, 172, 40, 26); line(px, 252, 172, 292, 198, 'lt');
   el('path', { class: 'route', d: 'M262,600 L200,600 L200,492 L150,470 L140,430 L140,372 L152,372' }, G);
   el('path', { class: 'route', d: 'M146,366 L154,372 L146,378', 'stroke-dasharray': 'none' }, G);
@@ -668,7 +693,7 @@ function buildExt() {
   // the club house, redrawn from the RDC plan and turned onto the site
   const B = el('g', { transform: 'matrix(0,-20,20,0,50,560)', class: 'bldg' }, G);
   FX = el('g', { class: 'fx' }, B);
-  walls(el('g', {}, B), FLOORS.rdc.walls, FLOORS.rdc.openings.filter((o) => o.k !== 'win'));
+  walls(el('g', {}, B), FLOORS.rdc.walls.concat(FLOORS.rdc.porch), FLOORS.rdc.openings.filter((o) => o.k !== 'win'));
   // pins
   EXT.forEach((z) => { if (!z.pin) return; const p = el('g', { class: 'pin', 'data-id': z.id, tabindex: 0, role: 'button', 'aria-label': z.name }, G); el('circle', { cx: z.pin[0], cy: z.pin[1] }, p); });
   addLabels(TL, EXT, 'ext', 1);
@@ -848,7 +873,6 @@ function show(f, id) {
   document.getElementById('lvl').textContent = titleOf(f);
   document.getElementById('meta').textContent = f === 'ext' ? 'Plan indicatif, sur la vue aérienne · déc. 2026' : 'Plan indicatif, d\'après le DCE · déc. 2026';
   document.getElementById('axo').dataset.f = f;
-  document.getElementById('axo-c').textContent = shortOf(f);
   document.getElementById('north').style.transform = f === 'ext' ? 'none' : 'rotate(90deg)';
   renderIndex(); fit();
   if (id) open(id); else history.replaceState(null, '', `#${f}`);

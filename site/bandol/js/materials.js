@@ -1,5 +1,8 @@
+import { sturdy } from './net.js';
 import * as THREE from 'three';
 import { loadFinishes } from './finishes.js';
+import { WEAR, GROUND } from './wear.js';
+export { GROUND };
 
 // Bandol texture pack: seamless colour maps made for this site,
 // with normal and ORM (R = ambient occlusion, G = roughness) maps baked from them: assets/tex/<id>/{diff,nor,orm}.jpg
@@ -17,7 +20,7 @@ import { loadFinishes } from './finishes.js';
 //   hi       has 2048 px colour and normal maps in hi/, shared by all devices
 const SETS = {
   stone:      { id: 'stone', relief: 2.42, detail: true, hi: true, metres: 2.0 },
-  concrete:   { id: 'concrete', relief: 1.65, hi: true, metres: 2.4, scatter: [0.25, 0.25] },
+  concrete:   { id: 'concrete', dir: 'assets/mat/concrete/', relief: 0.8, metres: [2.4, 1.2], scatter: [0, 0] },
   crepi:      { id: 'crepi', relief: 1.4, metres: 2.0, detail: true, scatter: [0, 0], weather: 1.3 },
   render:     { id: 'render', relief: 1.3, metres: 1.5, detail: true, scatter: [0, 0], weather: 1.2 },
   alu:        { id: 'alu', metres: 1.0, weather: 0.35 },
@@ -25,26 +28,19 @@ const SETS = {
                 boards: [0.0757, 0.1489, 0.2222, 0.2964, 0.3726, 0.4478, 0.5269, 0.603, 0.6821, 0.7612, 0.8394, 0.9185, 0.9995] },
   oak:        { id: 'oak', relief: 1.3, hi: true, metres: 2.4, weather: 0.4, boards: Array.from({ length: 11 }, (_, k) => k / 11) },
   roof:       { id: 'roof', relief: 1.4, hi: true, metres: [14 * 0.235, 2.4], scatter: [1 / 14, 1 / 6], weather: 1.4 }, // one column = one canal-tile pitch
-  tiles:      { id: 'terracotta', relief: 1.5, metres: 2.0, scatter: [0.1, 0.1] },
+  tiles:      { id: 'terracotta', relief: 1.7, metres: 3.0, scatter: [0.1, 0.1] },
   paving:     { id: 'paving', relief: 1.6, metres: 2.5, weather: 1.3 },
-  asphalt:    { id: 'asphalt', metres: 1.6, detail: true, scatter: [0, 0], weather: 1.5 },
+  asphalt:    { id: 'asphalt', v: 2, relief: 1.2, metres: 1.6, scatter: [0, 0], weather: 1.5 },
   gravel:     { id: 'gravel', metres: 2.7, scatter: [0, 0] },
-  slab:       { id: 'slab', metres: 2.0, detail: true, scatter: [0, 0] },
   courtHard:  { id: 'court-hard', metres: 2.0 },
   courtClay:  { id: 'court-clay', metres: 2.0 },
   courtPadel: { id: 'court-padel', metres: 1.0 },
 };
 
-// World height of the ground round the club house: walls get splash and damp just above it.
-export const GROUND = { value: 0 };
-
 const loader = new THREE.TextureLoader();
 const cache = {};
 async function load(url, color, metres, aniso) {
-  let t;
-  for (let k = 0; ; k++) {
-    try { t = await loader.loadAsync(url); break; } catch (e) { if (k >= 2) throw e; await new Promise((r) => setTimeout(r, 400)); }
-  }
+  const t = await sturdy(url, (u) => loader.loadAsync(u));
   const [mu, mv] = Array.isArray(metres) ? metres : [metres, metres];
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.repeat.set(1 / mu, 1 / mv);
@@ -55,13 +51,14 @@ async function load(url, color, metres, aniso) {
 
 export async function loadPBR(renderer, { hi = false, omit = [] } = {}) {
   const aniso = Math.min(16, renderer.capabilities.getMaxAnisotropy());
-  await Promise.all([loadFinishes(aniso), ...Object.entries(SETS).map(async ([key, { id, metres, hi: big }]) => {
+  await Promise.all([loadFinishes(aniso), ...Object.entries(SETS).map(async ([key, { id, dir, metres, hi: big, v }]) => {
     if (omit.includes(key)) return;
-    const base = `assets/tex/${id}/`, sharp = base + (hi && big ? 'hi/' : '');
+    const base = dir || `assets/tex/${id}/`, sharp = base + (hi && big ? 'hi/' : '');
+    const tag = v ? '?v=' + v : ''; // bumped when a file is redrawn, so nobody keeps the old one
     const [map, normalMap, orm] = await Promise.all([
-      load(sharp + 'diff.jpg', true, metres, aniso),
-      load(sharp + 'nor.jpg', false, metres, aniso),
-      load(base + 'orm.jpg', false, metres, aniso),
+      load(sharp + 'diff.jpg' + tag, true, metres, aniso),
+      load(sharp + 'nor.jpg' + tag, false, metres, aniso),
+      load(base + 'orm.jpg' + tag, false, metres, aniso),
     ]);
     cache[key] = { map, normalMap, orm, metres };
   })]);
@@ -83,6 +80,18 @@ const NOISE = `
   float pFbm(vec2 p) { return 0.5 * pNoise(p) + 0.3 * pNoise(p * 2.03 + 17.1) + 0.2 * pNoise(p * 4.11 + 3.7); }
 `;
 
+// Marks of its own on top of the dirt: cracks, chips and drips, lichen on the tiles.
+const LICHEN = `{
+      float spots = pNoise(W.xz * 13.0 + W.y * 5.0) * 0.55 + pNoise(W.xz * 1.7 + 9.0) * 0.45;
+      c = mix(c, vec3(dot(c, vec3(0.333))) * vec3(1.3, 1.27, 1.02) + 0.03, 0.28 * smoothstep(0.66, 0.78, spots));
+      c *= 1.0 - 0.16 * smoothstep(0.6, 0.85, pNoise(W.xz * 0.9 + 21.0)) * pNoise(W.xz * 6.0); }`;
+const MARKS = {
+  asphalt: 'c *= 1.0 - 0.2 * wCrack(W.xz, 2.0, 0.5, 0.0035) - 0.15 * wSpot(W.xz, 2.1, 0.62, 0.06);',
+  concrete: 'c *= 1.0 - 0.17 * wCrack(pp, 6.0, 0.6, 0.0011) - 0.1 * wGash(pp, 0.8, 0.78, 0.0025);',
+  render: 'c *= 1.0 - 0.17 * wCrack(pp, 4.0, 0.6, 0.001);',
+  roof: LICHEN, tile: LICHEN,
+};
+
 // Fragment helpers for one set: pbrSetup() once per pixel, then pbrTex() replaces texture2D for every map.
 function fragHeader(s) {
   const nb = s.boards?.length || 0;
@@ -91,6 +100,7 @@ function fragHeader(s) {
   varying vec3 vPbrN;
   uniform float uGround;
   ${NOISE}
+  ${WEAR}
   ${s.id === 'stone' ? 'vec2 jointOffset = vec2(0.0); float jointLight = 1.0;' : ''}
   float pBoardId = 0.0;
   vec2 pOffA = vec2(0.0), pOffB = vec2(0.0);
@@ -132,6 +142,7 @@ function fragHeader(s) {
       float g = grey * smoothstep(0.25, 0.75, pFbm(W.xz * 0.35 + pp * 0.2 + 2.0));
       c = mix(c, vec3(dot(c, vec3(0.3, 0.59, 0.11))) * vec3(0.98, 0.98, 1.02) * 1.06, g);
     }
+    ${MARKS[s.id] || ''}
   }
 `;
 }
@@ -153,9 +164,10 @@ const swap = (src) => src.replace(/texture2D\(\s*(map|normalMap|roughnessMap|aoM
 // opts.sat (0..1) keeps that much of the texture's saturation: lets one wood read as beige teak.
 export function pbr(key, { sat = 1, ...opts } = {}) {
   const s = cache[key], set = SETS[key];
+  if (!s) return new THREE.MeshStandardMaterial({ roughness: .9, ...opts }); // a set main.js leaves out (only the hidden old club house used it)
   const weather = set.weather ?? 1, grey = set.grey ?? 0;
   const m = new THREE.MeshStandardMaterial({
-    map: s.map, normalMap: s.normalMap, roughnessMap: s.orm, aoMap: s.orm, aoMapIntensity: 1,
+    map: s.map, normalMap: s.normalMap, roughnessMap: s.orm, aoMap: s.orm, aoMapIntensity: key === 'stone' ? .3 : 1,
     normalScale: new THREE.Vector2(set.relief ?? 1, set.relief ?? 1), roughness: 1, metalness: 0, ...opts,
   });
   // The R channel of the packed AO map follows the recessed lime joints.
@@ -172,7 +184,7 @@ export function pbr(key, { sat = 1, ...opts } = {}) {
       float cavity = 1.0 - smoothstep(.51, .985, textureGrad(aoMap, vMapUv, du, dv).r);
       float side = 1.0 - smoothstep(.51, .985, textureGrad(aoMap, vMapUv + travel * cavity, du, dv).r);
       jointOffset = travel * mix(cavity, side, .47);
-      jointLight = 1.0 - .37 * side * weight;
+      jointLight = 1.0 - .2 * side * weight;
     }
   ` : '';
   const satCode = sat < 1 ? `diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114))), diffuseColor.rgb, ${sat.toFixed(2)});` : '';
@@ -203,7 +215,7 @@ export function pbr(key, { sat = 1, ...opts } = {}) {
       .replace('roughnessFactor *= texelRoughness.g;', 'roughnessFactor *= texelRoughness.g;\n  roughnessFactor = clamp(roughnessFactor + pGrime * 0.12 + (pNoise(vPbrW.xz * 0.9 + vPbrW.y) - 0.5) * 0.12, 0.04, 1.0);');
     sh.fragmentShader = fs;
   };
-  m.customProgramCacheKey = () => `pbr2|${key}|${sat}`;
+  m.customProgramCacheKey = () => `pbr3|${key}|${sat}`;
   return m;
 }
 
@@ -228,11 +240,11 @@ export function tileMaterial() {
         #endif`)
       .replace('#include <project_vertex>', '#include <project_vertex>' + VERT_BODY);
     sh.fragmentShader = sh.fragmentShader
-      .replace('void main() {', fragHeader({}) + '\nvoid main() {')
+      .replace('void main() {', fragHeader({ id: 'tile' }) + '\nvoid main() {')
       .replace('#include <map_fragment>', THREE.ShaderChunk.map_fragment + '\n pbrWeather(diffuseColor.rgb, 1.4, 0.0);')
       .replace('#include <roughnessmap_fragment>', THREE.ShaderChunk.roughnessmap_fragment + '\n  roughnessFactor = clamp(roughnessFactor + pGrime * 0.12, 0.04, 1.0);');
   };
-  m.customProgramCacheKey = () => 'pbr2|canal-tile';
+  m.customProgramCacheKey = () => 'pbr3|canal-tile';
   m.userData.canalTile = true; // the photo render rebuilds these UVs per tile (photo.js)
   return m;
 }

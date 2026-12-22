@@ -69,12 +69,12 @@ export function mergeStatic(root, keep = []) {
   dedupeMaterials(root);
   root.updateMatrixWorld(true);
   const keys = new Map(), retired = new Set(), materials = new Map();
-  // Untextured opaque finishes differ only by their linear RGB colour.
+  // Untextured opaque finishes, and the scanned ones of one kind (finishes.js), differ only by their linear RGB colour.
   // Preserve that colour at each vertex, keeping shader and clip state shared.
   const keyFor = m => {
     if (!keys.has(m)) {
-      const tint = m.isMeshStandardMaterial && !m.transparent && !m.map && !m.vertexColors &&
-        m.onBeforeCompile === THREE.Material.prototype.onBeforeCompile;
+      const tint = m.isMeshStandardMaterial && !m.transparent && !m.vertexColors && (m.userData.tint || !m.map &&
+        m.onBeforeCompile === THREE.Material.prototype.onBeforeCompile);
       keys.set(m, tint ? materialKey(m, true) : m.uuid);
     }
     return keys.get(m);
@@ -131,6 +131,8 @@ export function mergeStatic(root, keep = []) {
         if (tint && !materials.has(keyFor(mat))) {
           const painted = mat.clone();
           painted.clippingPlanes = mat.clippingPlanes;
+          painted.onBeforeCompile = mat.onBeforeCompile; // clone() drops both
+          painted.customProgramCacheKey = mat.customProgramCacheKey;
           painted.color.set(0xffffff);
           painted.vertexColors = true;
           materials.set(keyFor(mat), painted);

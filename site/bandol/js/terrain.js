@@ -1,14 +1,22 @@
+import { sturdy } from './net.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ACCESS, walkGrade, CLUB, FLAT_RECT } from './config.js';
 import { waterNormal } from './textures.js';
 import { pbrSet } from './materials.js';
 import { buildPines } from './pines.js';
+import { buildNature } from './nature.js';
+import { reveal } from './reveal.js';
+import { sight, HOUSE_SIGHT, GRAIN } from './sight.js';
+import { footing, shareLevels } from './courts.js';
+import { WEAR } from './wear.js';
+import { tarmacMap, gradeWalks, walkHeight, TARMAC_PAINT } from './tarmac.js';
 
-const BASE = -16; // bottom of the diorama slab
 const SEA = 0.12; // waterline
-// IGN photo pixel -> drone survey pixel, fitted on the six tennis courts (residuals under 1 px)
-const DRONE_X = [-0.54465, -0.3649, 1825.66672], DRONE_Y = [0.36121, -0.54574, 680.24478];
+// IGN photo pixel -> aerial position on a 2000 x 1109 frame, whatever the size of the file.
+// Fitted on the six tennis courts, then registered on the 2026 image (residuals under 1 px).
+const DRONE_X = [-0.54465, -0.3649, 1825.94672], DRONE_Y = [0.36121, -0.54574, 680.89478];
+const DRONE_W = 2000, DRONE_H = 1109;
 
 // Blender's Geometry Nodes offsets are millimetres on a 1 m grid. Apply them
 // directly to the survey and to all footings. There is no duplicate ground skin.
@@ -45,7 +53,7 @@ function treeShade(group) {
   return tex;
 }
 
-export async function buildTerrain(scene, { ortho, terrain, buildings, avoid, survey = false, relief = {} }) {
+export async function buildTerrain(scene, { ortho, terrain, buildings, avoid, courts = [], survey = false, relief = {} }) {
   const G = terrain.grid;
   const [minX, minZ] = terrain.min, [maxX, maxZ] = terrain.max;
   const W = maxX - minX, D = maxZ - minZ;
@@ -84,30 +92,75 @@ export async function buildTerrain(scene, { ortho, terrain, buildings, avoid, su
     }
     for (let k = 0; k < G * G; k++) if (!keep[k] && z[k] > -1.6) z[k] = Math.min(z[k], 0.3) - 1.9;
   }
-  const heightAt = (x, zz) => {
+  // The cabanon stands on its own level pad, at the height of its centre.
+  const pad = { u: 35.42, v: 40.9 };
+  pad.y = bilerp(CLUB.x + pad.u, CLUB.z + pad.v) + reliefAt(relief.banks, pad.u, pad.v);
+  // Each court sits on a platform graded into the slope: level with its kerb for a metre and
+  // a half, then easing down (or up) to the natural ground. The nearest court has the last word.
+  let platforms = [];
+  const graded = (x, zz, h) => {
+    let sum = 0, level = 0, most = 0;
+    for (const { f, y, r } of platforms) {
+      const dx = x - f.c.x, dz = zz - f.c.y;
+      if (dx * dx + dz * dz > r * r) continue;
+      const co = Math.cos(f.ang), si = Math.sin(f.ang);
+      const d = Math.hypot(Math.max(0, Math.abs(dx * co - dz * si) - f.W / 2), Math.max(0, Math.abs(dx * si + dz * co) - f.L / 2));
+      const w = 1 - THREE.MathUtils.smoothstep(d, 1.5, 6.5), s = w / (1.0005 - w);
+      sum += s; level += s * y; most = Math.max(most, w);
+    }
+    return most ? THREE.MathUtils.lerp(h, level / sum, most) : h;
+  };
+  const natural = (x, zz) => {
     const u = x - CLUB.x, v = zz - CLUB.z;
-    const h = bilerp(x, zz) + reliefAt(relief.banks, u, v);
+    let h = graded(x, zz, bilerp(x, zz) + reliefAt(relief.banks, u, v));
+    h = THREE.MathUtils.lerp(pad.y, h, THREE.MathUtils.smoothstep(Math.max(Math.abs(u - pad.u) - 4.8, Math.abs(v - pad.v) - 3.7), 1.22, 3.4));
     // Cut the baked bank down to grade under both paths. Allow for the
     // 1.3 m grid spacing so no terrain triangles poke through the paving.
     const crossing = Math.max(14 - u, u - 21.6, Math.abs(v - ACCESS.z) - ACCESS.half);
     const walk = Math.max(18.82 - u, u - 20.5, -9 - v, v - 25.4);
     const link = Math.max(10 - u, u - 13, 15 - v, v - 25.4);
     const avenue = Math.max(10 - u, u - 60, Math.abs(v - 27.2) - 1.8);
-    const d = Math.min(crossing, walk, link, avenue);
-    const grade = avenue < 2.45 ? walkGrade(u) - .075 : -.047;
+    // The ways between the courts are bare ground, level enough to walk.
+    const boules = Math.max(2.8 - u, u - 16.45, 30 - v, v - 34.6);
+    const d = Math.min(crossing, walk, link, avenue, boules);
+    const grade = d === boules ? -.047 : avenue < 2.45 ? walkGrade(u) - .03 : -.012;
     return THREE.MathUtils.lerp(clubY + grade, h, THREE.MathUtils.smoothstep(d, 1.22, 2.45));
   };
 
+  let walks = false;
+  const heightAt = (x, zz) => {
+    const h = natural(x, zz);
+    if (!walks) return h;
+    let d = 9; // the courts keep their own level right up to the kerb
+    for (const { f, r } of platforms) {
+      const dx = x - f.c.x, dz = zz - f.c.y;
+      if (dx * dx + dz * dz > r * r) continue;
+      const co = Math.cos(f.ang), si = Math.sin(f.ang);
+      d = Math.min(d, Math.hypot(Math.max(0, Math.abs(dx * co - dz * si) - f.W / 2), Math.max(0, Math.abs(dx * si + dz * co) - f.L / 2)));
+    }
+    return THREE.MathUtils.lerp(h, walkHeight(x, zz, h), THREE.MathUtils.smoothstep(d, .5, 1.7));
+  };
+
+  shareLevels(courts, heightAt);
+  platforms = courts.map((f) => ({ f, y: footing(f, heightAt).y - .06, r: Math.hypot(f.W, f.L) / 2 + 6.5 }));
+  gradeWalks(heightAt);
+  walks = true;
+
   // The shoreline comes from the photos, not the altimetry: its 6 m grid cuts the coast in blobs.
-  // Retried like the materials' textures: a dropped request on a phone network left the loader at 92%.
-  let drone;
-  for (let k = 0; ; k++) {
-    try { drone = await new THREE.TextureLoader().loadAsync('assets/drone.jpg'); break; } catch (e) { if (k >= 2) throw e; await new Promise((r) => setTimeout(r, 400 * (k + 1))); }
-  }
+  const drone = await sturdy('assets/aerial.jpg', (u) => new THREE.TextureLoader().loadAsync(u));
   drone.colorSpace = THREE.SRGBColorSpace;
   drone.anisotropy = ortho.anisotropy;
+  // The pine floor: grit, pebbles and fallen needles (tools/bandol-nature.py), 2.4 m a tile.
+  const [floorMap, floorNormal] = ['diff', 'nor'].map((k) => {
+    const t = new THREE.TextureLoader().load(`assets/pine/pinede_${k}.jpg`);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.anisotropy = ortho.anisotropy;
+    if (k === 'diff') t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  });
   const shore = photoSea(ortho.image, drone.image, 384);
   const seaAt = (x, zz) => {
+    if (bilerp(x, zz) > 4) return -1; // a dark road up on the hill is not water
     const i = Math.min(shore.N - 1, Math.max(0, Math.floor(((x - minX) / W) * shore.N)));
     const j = Math.min(shore.N - 1, Math.max(0, Math.floor(((zz - minZ) / D) * shore.N)));
     return shore.sea[j * shore.N + i] ? shore.dist[j * shore.N + i] * (W / shore.N) : -1;
@@ -128,6 +181,7 @@ export async function buildTerrain(scene, { ortho, terrain, buildings, avoid, su
   geo.computeVertexNormals();
 
   const mat = new THREE.MeshStandardMaterial({ map: ortho, roughness: 0.95, metalness: 0 });
+  const tarmac = tarmacMap();
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uFocus = { value: new THREE.Vector2(CLUB.x + 5, CLUB.z + 10) };
     sh.uniforms.uGrade = mat.userData.grade;
@@ -135,6 +189,11 @@ export async function buildTerrain(scene, { ortho, terrain, buildings, avoid, su
     sh.uniforms.uTreeShade = { value: contacts };
     sh.uniforms.uSoil = { value: relief.soil || ortho };
     sh.uniforms.uSoilGrain = { value: pbrSet('gravel').map };
+    sh.uniforms.uFloor = { value: floorMap };
+    sh.uniforms.uFloorN = { value: floorNormal };
+    sh.uniforms.uTarmac = { value: tarmac };
+    sh.uniforms.uAsphalt = { value: pbrSet('asphalt').map };
+    sh.uniforms.uAsphaltN = { value: pbrSet('asphalt').normalMap };
     sh.uniforms.uDroneMix = mat.userData.droneMix;
     sh.uniforms.uDX = { value: new THREE.Vector3(...DRONE_X) };
     sh.uniforms.uDY = { value: new THREE.Vector3(...DRONE_Y) };
@@ -146,9 +205,11 @@ export async function buildTerrain(scene, { ortho, terrain, buildings, avoid, su
         varying vec3 vW;
         uniform vec2 uFocus;
         uniform float uGrade;
-        uniform sampler2D uDrone, uSoil, uSoilGrain, uTreeShade;
+        uniform sampler2D uDrone, uSoil, uSoilGrain, uTreeShade, uFloor, uFloorN, uTarmac, uAsphalt, uAsphaltN;
+        vec3 floorBump = vec3(0.);
         uniform float uDroneMix;
         uniform vec3 uDX, uDY;
+        ${WEAR}
         float tHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float tNoise(vec2 p) {
           vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -158,7 +219,7 @@ export async function buildTerrain(scene, { ortho, terrain, buildings, avoid, su
         // Drone survey over the club, laid on top of IGN with a soft edge.
         vec2 po = vec2(vMapUv.x, 1.0 - vMapUv.y) * vec2(textureSize(map, 0));
         vec2 pd = vec2(dot(uDX, vec3(po, 1.0)), dot(uDY, vec3(po, 1.0)));
-        vec2 dsz = vec2(textureSize(uDrone, 0));
+        const vec2 dsz = vec2(2000., 1109.);
         vec2 edge = min(pd, dsz - pd);
         float dm = smoothstep(0.0, 60.0, min(edge.x, edge.y)) * uDroneMix;
         // A full drone pixel hides all nine IGN taps. Only pay for the
@@ -181,13 +242,29 @@ export async function buildTerrain(scene, { ortho, terrain, buildings, avoid, su
           s *= vec3(0.97, 1.0, 0.995); // a touch less red, matched to the drone reference
           float veg = smoothstep(0.0, 0.06, s.g - max(s.r, s.b) * 0.97) * (1.0 - smoothstep(0.35, 0.6, sl));
           s = mix(s, s * vec3(0.92, 1.02, 0.94), veg * 0.5);
+          // Beyond the aerial, carry its contrast and warmer land on over the IGN photo.
+          s = clamp((s - .455) * 1.16 + vec3(.462, .466, .395), 0.0, 1.0);
           tex = clamp(mix(s0, s, uGrade), 0.0, 1.0); tex *= tex;
         }
         if (dm > 0.0) tex = mix(tex, texture2D(uDrone, vec2(pd.x / dsz.x, 1.0 - pd.y / dsz.y)).rgb, dm);
 
+        // Under the pines the aerial shows crowns. They stand in 3D now, so the
+        // ground below them reads as shaded litter. Open ground keeps its colour.
+        vec3 root = sqrt(max(tex, vec3(0.)));
+        float crown = smoothstep(.02, .09, root.g - max(root.r, root.b * 1.12));
+        crown *= uGrade;
+        vec2 q = vW.xz - uFocus + vec2(5.0, 10.0);
+        float foot = length(fwidth(vW.xz));
+        float near_w = (1.0 - smoothstep(.05, .29, foot)) * uGrade;
+        float dry = tNoise(q * 1.53 + 9.1);
+        vec3 litter = vec3(.148, .118, .076) * (.72 + .56 * tNoise(q * .37 + 3.7));
+        tex = mix(tex, litter + tex * .34 * (1. - near_w), crown * mix(.74, 1., near_w));
+        // The photograph's own tree shadows, lifted where the 3D casts its own.
+        float dim = 1. - smoothstep(.02, .085, dot(tex, vec3(.3, .59, .11)));
+        tex = mix(tex, tex * 1.6 + vec3(.03, .026, .02), dim * .6 * uGrade);
+
         // Blend the registered Blender soil back into the photograph along
         // the road, the pine belt and the east edge of the perimeter hedge.
-        vec2 q = vW.xz - uFocus + vec2(5.0, 10.0);
         float rx = min(0.0, q.x - 13.0);
         float road = -20.3 - .006 * rx * rx;
         float jitter = (tNoise(q * .45) - .5) * 1.5;
@@ -195,13 +272,22 @@ export async function buildTerrain(scene, { ortho, terrain, buildings, avoid, su
         w *= smoothstep(road - 1.0, road + 5.0, q.y + jitter) * (1.0 - smoothstep(30.0, 46.0, q.y + jitter));
         vec2 suv = vec2(q.x + 60.0, 80.0 - q.y) / 120.0;
         vec3 soil = texture2D(uSoil, suv).rgb;
-        float foot = length(fwidth(vW.xz));
-        float near_w = (1.0 - smoothstep(.05, .29, foot)) * uGrade;
         vec3 grit = texture2D(uSoilGrain, q * .43).rgb;
         float grain = clamp(dot(grit, vec3(.75, 1.1, .62)) + .32, .48, 1.45);
-        float dry = tNoise(q * 1.53 + 9.1);
-        soil *= (1.0 + .37 * (dry - .5)) * mix(1.0, grain, .74 * near_w);
-        tex = mix(tex * (1.0 + .23 * near_w * (dry - .5)), soil, w * uGrade * ${relief.soil ? '1.0' : '0.0'});
+        soil *= (1.0 + .37 * (dry - .5)) * mix(1.0, grain, .3 * near_w);
+        // Up close, stones and grit carry the detail the photograph runs out of.
+        // The soil's own relief stays; its hue follows the open ground of the aerial.
+        float sl0 = dot(soil, vec3(.3, .59, .11));
+        vec3 sandy = mix(soil, vec3(.43, .335, .245) * (sl0 / .11 * .5 + .42), .62);
+        // Between the courts, a walker sees packed sand, not the photograph's soft shadows.
+        float grounds = near_w * (1. - smoothstep(66., 84., q.x)) * smoothstep(-60., -46., q.x)
+          * smoothstep(road + 5., road + 8., q.y) * (1. - smoothstep(58., 74., q.y));
+        float lit = dot(tex, vec3(.3, .59, .11));
+        float shade = (1. - smoothstep(.09, .27, lit)) * (1. - crown);
+        vec3 packed = vec3(.405, .318, .232) * (.8 + .34 * tNoise(q * .21 + 5.3)) * (.9 + .2 * dry);
+        tex = mix(tex, packed, grounds * max(shade * .94, .46 * (1. - crown)));
+        tex *= (1.0 + .23 * near_w * (dry - .5)) * mix(1.0, grain, .22 * near_w);
+        tex = mix(tex, sandy, w * uGrade * ${relief.soil ? '1.0' : '0.0'} * mix(.55, 1., max(near_w, crown)));
         // Signed distances in metres, measured from the 10 m survey grid.
         // Paint the crossing, path and kerbs onto this one surface.
         float aa = max(foot * .6, .012);
@@ -220,25 +306,43 @@ export async function buildTerrain(scene, { ortho, terrain, buildings, avoid, su
         vec3 paving = mix(vec3(.42, .383, .317), asphalt, tarmac);
         paving = mix(paving, vec3(.59, .565, .516), max(stripe,gutter));
         tex = mix(tex, paving * mix(1., grain, .38), ribbon * uGrade);
+        path *= smoothstep(3.95, 3.95 + aa, street); // the entrance stops at the kerb, clear of the crossing
         tex = mix(tex, asphalt * .89, path * uGrade);
+        ${TARMAC_PAINT}
+        // Needles, pebbles and grit, in colour and in relief. Two turned copies trade places slowly.
+        float bareGround = near_w * (1. - max(lane, max(ribbon, path)));
+        if (bareGround > .002) {
+          mat2 turn = mat2(.788, .616, -.616, .788);
+          vec2 fa = q / 2.4, fb = turn * q / 2.4 + .37;
+          float swap = smoothstep(.36, .64, tNoise(q * .23 + 8.4));
+          vec2 ax = dFdx(fa), ay = dFdy(fa), bx = dFdx(fb), by = dFdy(fb);
+          vec3 litterTone = mix(textureGrad(uFloor, fa, ax, ay).rgb, textureGrad(uFloor, fb, bx, by).rgb, swap) / vec3(.345, .262, .181);
+          tex *= mix(vec3(1.), litterTone, bareGround * .92);
+          vec2 na = textureGrad(uFloorN, fa, ax, ay).xy * 2. - 1., nb2 = (textureGrad(uFloorN, fb, bx, by).xy * 2. - 1.) * turn;
+          vec2 tilt = mix(na, nb2, swap) * bareGround * 1.35;
+          floorBump = vec3(tilt.x, 0., tilt.y);
+        }
+        if (lane * near_w > .002) {
+          vec2 rough = texture2D(uAsphaltN, vW.xz / 1.6).xy * 2. - 1.;
+          floorBump += vec3(rough.x, 0., -rough.y) * lane * near_w * 1.1;
+        }
         diffuseColor.rgb *= tex;
         float fd = distance(vW.xz, uFocus);
-        float focus = 1.0 - smoothstep(60.0, 180.0, fd);
+        float focus = 1.0 - smoothstep(80.0, 210.0, fd);
         float lum = dot(diffuseColor.rgb, vec3(0.299,0.587,0.114));
-        vec3 muted = mix(vec3(lum), diffuseColor.rgb, 0.3) * vec3(1.02, 0.98, 0.93) * 0.72;
+        vec3 muted = mix(vec3(lum), diffuseColor.rgb, 0.74) * 0.9;
         diffuseColor.rgb = mix(muted, diffuseColor.rgb * 1.05, focus);
-        vec2 g = abs(fract(vW.xz / 10.0 - 0.5) - 0.5) / fwidth(vW.xz / 10.0);
-        float line = 1.0 - min(min(g.x, g.y), 1.0);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.95, 0.85), line * 0.07 * (1.0 - focus * 0.6));
       `)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        float route = max(path, ribbon * tarmac);
+        float route = max(lane, max(path, ribbon * tarmac));
         vec2 margin = min(suv, 1. - suv);
         float ambient = texture2D(uTreeShade, suv).r;
         diffuseColor.rgb *= mix(1., ambient, (1. - maquette) * smoothstep(.0, .055, min(margin.x, margin.y)));
-        roughnessFactor -= .16 * route;`);
+        roughnessFactor -= .16 * route;`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        normal = normalize(normal + (viewMatrix * vec4(floorBump * (1. - maquette), 0.)).xyz);`);
   };
-  mat.customProgramCacheKey = () => 'terrain-focus-drone';
+  mat.customProgramCacheKey = () => 'terrain-tarmac2';
   mat.userData.droneMix = { value: 1 }; // 0 hides the drone survey
   mat.userData.grade = { value: 1 }; // 0 shows the photo as delivered
   mat.userData.clay = { color: [.62, .603, .558], amt: .96 };
@@ -246,32 +350,9 @@ export async function buildTerrain(scene, { ortho, terrain, buildings, avoid, su
   const ground = new THREE.Mesh(geo, mat);
   ground.receiveShadow = true;
   ground.name = 'terrain';
+  mat.userData.dots = 'ground'; mat.alphaToCoverage = true; // the edge dots keep smooth outlines
   ground.renderOrder = 20; // let the building and courts occlude the survey first
   scene.add(ground);
-
-  // --- Slab sides (cut-earth look) ----------------------------------------
-  const edges = [(t) => [t, 0], (t) => [G - 1, t], (t) => [G - 1 - t, G - 1], (t) => [0, G - 1 - t]];
-  const pos = [], col = [];
-  const top = new THREE.Color(0x4f3d2e), bot = new THREE.Color(0x0f0d0b);
-  for (const e of edges) for (let t = 0; t < G - 1; t++) {
-    const [i0, j0] = e(t), [i1, j1] = e(t + 1);
-    const x0 = minX + (i0 / (G - 1)) * W, z0 = minZ + (j0 / (G - 1)) * D;
-    const x1 = minX + (i1 / (G - 1)) * W, z1 = minZ + (j1 / (G - 1)) * D;
-    const y0 = Math.max(z[j0 * G + i0], 0.15), y1 = Math.max(z[j1 * G + i1], 0.15);
-    for (const [x, y, zz, c] of [[x0, y0, z0, top], [x0, BASE, z0, bot], [x1, y1, z1, top], [x1, y1, z1, top], [x0, BASE, z0, bot], [x1, BASE, z1, bot]]) {
-      pos.push(x, y, zz); col.push(c.r, c.g, c.b);
-    }
-  }
-  const sg = new THREE.BufferGeometry();
-  sg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  sg.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  sg.computeVertexNormals();
-  const sides = new THREE.Mesh(sg, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide }));
-  sides.material.userData.clay = { color: [0.82, 0.81, 0.78], amt: 1 };
-  scene.add(sides);
-  const bottom = new THREE.Mesh(new THREE.PlaneGeometry(W, D).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x0b0a09 }));
-  bottom.position.set(minX + W / 2, BASE, minZ + D / 2);
-  scene.add(bottom);
 
   // Sea depth is estimated from the photographed shoreline, shelving
   // about one metre per 4.5 m offshore. Keep the actual seabed patterns.
@@ -296,6 +377,7 @@ export async function buildTerrain(scene, { ortho, terrain, buildings, avoid, su
   );
   const wm = water.material;
   wm.userData.uTime = uTime;
+  wm.userData.dots = 'sea';
   // These shader-only textures do not occur in standard material slots.
   wm.addEventListener('dispose', () => { depthTex.dispose(); drone.dispose(); });
   wm.userData.clay = { color: [0.66, 0.76, 0.84], amt: 0.85 };
@@ -356,7 +438,7 @@ export async function buildTerrain(scene, { ortho, terrain, buildings, avoid, su
         vec2 po = bed * vec2(textureSize(uOrtho, 0));
         vec3 pc = texture(uOrtho, vec2(bed.x, 1. - bed.y), .6).rgb;
         vec2 pd = vec2(dot(uDX, vec3(po, 1.0)), dot(uDY, vec3(po, 1.0)));
-        vec2 dsz = vec2(textureSize(uDrone, 0)), de = min(pd, dsz - pd);
+        const vec2 dsz = vec2(2000., 1109.); vec2 de = min(pd, dsz - pd);
         float dmx = smoothstep(0.0, 60.0, min(de.x, de.y));
         if (dmx > 0.0) pc = mix(pc, texture(uDrone, vec2(pd.x / dsz.x, 1.0 - pd.y / dsz.y), .45).rgb, dmx);
         float rock = smoothstep(.012, .13, dot(pc, vec3(.23,.62,.15)));
@@ -372,6 +454,11 @@ export async function buildTerrain(scene, { ortho, terrain, buildings, avoid, su
         float focus = smoothstep(.15,.72, a.y - b.x + .36*c.y);
         bottom *= .95 + .42 * focus;
         diffuseColor.rgb = mix(body, bottom, through);
+        // The aerial already shows the water as it is: deep teal, pale rock near
+        // the coast, seagrass off the point. Let it set the colour of the sea.
+        vec3 seen = mix(vec3(.0042, .0245, .034), texture(uDrone, vec2(pd.x / dsz.x, 1.0 - pd.y / dsz.y), 1.2).rgb, dmx);
+        seen = min(seen, vec3(.3)) * vec3(1.75, 1.95, 1.95) * (.94 + .3 * focus * exp(-.2 * fDepth));
+        diffuseColor.rgb = mix(diffuseColor.rgb * .62, seen, .76);
         diffuseColor.a = shoreFade * mix(.33, .99, smoothstep(.0, 2.2, fDepth));`)
       .replace('#include <normal_fragment_maps>', `
         vec3 ripple = mat3(viewMatrix) * vec3(slopes.x, 0., slopes.y);
@@ -383,43 +470,37 @@ export async function buildTerrain(scene, { ortho, terrain, buildings, avoid, su
         vec3 reflected = inverseTransformDirection(reflect(-eye, normal), viewMatrix);
         float grazing = pow(1. - clamp(dot(eye, normal), 0., 1.), 5.);
         vec3 sky = mix(vec3(.72,.89,1.13), vec3(.105,.36,.86), 1. - exp(-4. * max(0., reflected.y)));
-        float fresnel = (.021 + .979 * grazing) * (1. - maquette);
+        float fresnel = (.021 + .5 * grazing) * (1. - maquette); // a rippled sea mirrors about half of what a flat one does
         outgoingLight = mix(outgoingLight, sky, fresnel);
         diffuseColor.a = mix(diffuseColor.a, shoreFade, fresnel);
         #include <opaque_fragment>`);
   };
-  wm.customProgramCacheKey = () => 'sea4';
+  wm.customProgramCacheKey = () => 'sea6';
   water.position.set(minX + W / 2, SEA, minZ + D / 2);
   water.receiveShadow = true;
   scene.add(water);
+
+  // --- The edge of the model: no block, the ground and the sea end in fine dots (reveal.js) ---
+  reveal.uBorder.value.set(minX, minZ, maxX, maxZ);
 
   // --- Neighbours: quiet volumetric massing from IGN BD TOPO ------------------
   const neighbours = buildNeighbours(buildings, { minX, minZ, maxX, maxZ, heightAt });
   scene.add(neighbours);
 
   // --- Pines ------------------------------------------------------------------
-  const pines = await buildPines(ortho.image, { minX, minZ, W, D, heightAt, avoid });
-  scene.add(pines);
+  const { pines, shade } = await buildPines({ minX, minZ, W, D, heightAt, avoid });
+  scene.add(pines, shade);
+  const nature = buildNature({ plain: neighbourMaterial(), ortho, drone, minX, minZ, W, D, heightAt, seaAt, avoid, buildings, DX: DRONE_X, DY: DRONE_Y, DW: DRONE_W });
+  scene.add(nature);
   const contacts = treeShade(pines);
   mat.addEventListener('dispose', () => contacts.dispose());
 
-  let dotsGeo;
-  if (survey) {
-    const dp = [];
-    for (let zz = minZ + 1; zz < maxZ - 1; zz += 0.8) for (let x = minX + 1; x < maxX - 1; x += 0.8) {
-      if (Math.hypot(x - CLUB.x, zz - CLUB.z) > 230) continue;
-      dp.push(x + (Math.random() - 0.5) * 0.35, Math.max(heightAt(x, zz), 0.15) + 0.08, zz + (Math.random() - 0.5) * 0.35);
-    }
-    dotsGeo = new THREE.BufferGeometry();
-    dotsGeo.setAttribute('position', new THREE.Float32BufferAttribute(dp, 3));
-  }
-
-  return { heightAt, clubY, water, ground, dotsGeo, groundGeo: geo, neighbours, pines, shore, extent: { minX, minZ, maxX, maxZ } };
+  return { heightAt, clubY, water, ground, groundGeo: geo, neighbours, pines, shade, nature, shore, extent: { minX, minZ, maxX, maxZ } };
 }
 
 // Walls up to the eave, then a roof lofted to an inset ridge outline: reads as hipped or flat
-// at architectural-model scale, in one soft warm grey so the club house stays the subject.
-const WALL = new THREE.Color(0xb3ab9f), ROOF = new THREE.Color(0xcac2b5), ROOF_FLAT = new THREE.Color(0xc2baad);
+// at architectural-model scale. Plain opaque volumes in one neutral off-white, no colour, windows
+// or roof photo (Jules), so the club house stays the subject.
 
 function buildNeighbours(list, { minX, minZ, maxX, maxZ, heightAt }) {
   const inside = (x, zz) => x > minX + 2 && x < maxX - 2 && zz > minZ + 2 && zz < maxZ - 2;
@@ -443,75 +524,84 @@ function buildNeighbours(list, { minX, minZ, maxX, maxZ, heightAt }) {
     ridge = THREE.MathUtils.clamp(Math.max(ridge, eave), eave, eave + 6);
     if (b.roofMin == null && b.roofMax != null) eave = Math.max(2.4, ridge - Math.min(2.6, Math.sqrt(area) * 0.25));
     const pitched = ridge - eave > 0.6;
-    const y0 = ground - 0.6, yE = ground + eave, yR = ground + ridge;
+    const yE = ground + eave, yR = ground + ridge;
 
-    const pos = [], col = [];
-    const push = (c, ...v) => { for (const q of v) { pos.push(q[0], q[1], q[2]); col.push(c.r, c.g, c.b); } };
-    const n = pts.length;
-    // walls (outward faces, CCW footprint in x/z with y up)
-    for (let k = 0; k < n; k++) {
-      const [ax, az] = pts[k], [bx, bz] = pts[(k + 1) % n];
-      push(WALL, [ax, y0, az], [bx, y0, bz], [bx, yE, bz], [ax, y0, az], [bx, yE, bz], [ax, yE, az]);
+    // Every outline is taken round its corners, and the eave and ridge are eased in small steps,
+    // so light turns over the edges instead of breaking on them.
+    const span = Math.sqrt(area), soft = Math.min(.75, span * .09);
+    const rings = [[yE - soft, 0]];
+    for (let k = 1; k <= 4; k++) { const a = k / 4 * Math.PI / 2; rings.push([yE - soft + soft * Math.sin(a), soft * (1 - Math.cos(a))]); }
+    const base = roundOutline(pts, soft * 1.5), n = base.length;
+    const xyz = [], idx = [];
+    const ring = (y, f) => { for (const [x, zz] of base) xyz.push(cx + (x - cx) * f, y, cz + (zz - cz) * f); };
+    const inset = (d) => 1 - d / (span * .5);
+    // The foot of the wall flares out into the ground, following it round the house.
+    const foot = [[.6, -.2], [.3, .06], [.1, .24], [0, .6]];
+    for (const [out, up] of foot) for (let k = 0; k < n; k++) {
+      const [x, zz] = base[k], a = base[(k + n - 1) % n], b2 = base[(k + 1) % n];
+      const tx = b2[0] - a[0], tz = b2[1] - a[1], l = Math.hypot(tx, tz) || 1;
+      xyz.push(x + tz / l * out, Math.min(heightAt(x, zz) + up, yE - soft - .1), zz - tx / l * out);
     }
+    for (const [y, d] of rings) ring(y, inset(d));
+    let count = foot.length + rings.length;
     if (pitched) {
-      const s = 0.42; // inset of the ridge outline toward the centroid
-      const inner = pts.map(([x, zz]) => [cx + (x - cx) * s, cz + (zz - cz) * s]);
-      for (let k = 0; k < n; k++) {
-        const a = pts[k], b2 = pts[(k + 1) % n], ia = inner[k], ib = inner[(k + 1) % n];
-        push(ROOF, [a[0], yE, a[1]], [b2[0], yE, b2[1]], [ib[0], yR, ib[1]], [a[0], yE, a[1]], [ib[0], yR, ib[1]], [ia[0], yR, ia[1]]);
-      }
-      capPolygon(inner, yR, ROOF, push);
-    } else {
-      capPolygon(pts, yE, ROOF_FLAT, push);
-      // parapet lip for flat roofs
+      const f0 = inset(soft), rise = yR - yE;
+      for (const [t, h] of [[.25, .27], [.5, .54], [.75, .79], [.88, .905], [.96, .97], [1.06, 1]]) { ring(yE + rise * h, f0 + (.42 - f0) * t); count++; }
+    }
+    for (let r = 0; r < count - 1; r++) for (let k = 0; k < n; k++) {
+      const a = r * n + k, b2 = r * n + (k + 1) % n; idx.push(a, b2 + n, b2, a, a + n, b2 + n);
+    }
+    const last = (count - 1) * n;
+    for (const [a, b2, c] of THREE.ShapeUtils.triangulateShape(base.map(([x, zz]) => new THREE.Vector2(x, zz)), [])) {
+      const [p, q, r] = [base[a], base[b2], base[c]];
+      const up = (q[1] - p[1]) * (r[0] - p[0]) - (q[0] - p[0]) * (r[1] - p[1]) > 0; // every cap face looks at the sky
+      idx.push(last + a, last + (up ? b2 : c), last + (up ? c : b2));
     }
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-    // winding: our wall quads are built CCW-from-outside only if the footprint is CW in screen space; fix by checking one normal
+    g.setAttribute('position', new THREE.Float32BufferAttribute(xyz, 3));
+    g.setIndex(idx);
     g.computeVertexNormals();
+    const reach = Math.max(...pts.map(([x, zz]) => Math.hypot(x - cx, zz - cz))), house = new Float32Array(xyz.length / 3 * 4);
+    for (let k = 0; k < house.length; k += 4) house.set([cx, cz, reach, yR], k);
+    g.setAttribute('house', new THREE.BufferAttribute(house, 4));
     geos.push(g);
   }
   const merged = mergeGeometries(geos);
-  const mesh = new THREE.Mesh(merged, neighbourMaterial());
+  const mesh = new THREE.Mesh(merged, neighbourMaterial(true));
   mesh.castShadow = mesh.receiveShadow = true;
   mesh.name = 'neighbours';
-  const lines = new THREE.LineSegments(new THREE.EdgesGeometry(merged, 28), new THREE.LineBasicMaterial({ color: 0x6f675c, transparent: true, opacity: 0.22 }));
-  lines.material.userData.clay = { color: [0.55, 0.53, 0.5], amt: 1 };
   const grp = new THREE.Group();
-  grp.add(mesh, lines);
+  grp.add(mesh);
   grp.name = 'neighbours';
   return grp;
 }
 
-function capPolygon(pts, y, color, push) {
-  const contour = pts.map(([x, zz]) => new THREE.Vector2(x, zz));
-  const tris = THREE.ShapeUtils.triangulateShape(contour, []);
-  for (const [a, b, c] of tris) push(color, [pts[a][0], y, pts[a][1]], [pts[c][0], y, pts[c][1]], [pts[b][0], y, pts[b][1]]);
+// A footprint with its corners rounded: each corner becomes a short curve, long walls get points
+// near their ends so the shading stays flat in between.
+function roundOutline(pts, r) {
+  const out = [], n = pts.length;
+  for (let k = 0; k < n; k++) {
+    const p = pts[k], a = pts[(k + n - 1) % n], b = pts[(k + 1) % n];
+    const la = Math.hypot(a[0] - p[0], a[1] - p[1]) || 1, lb = Math.hypot(b[0] - p[0], b[1] - p[1]) || 1;
+    const da = Math.min(r, la * .3), db = Math.min(r, lb * .3);
+    const A = [p[0] + (a[0] - p[0]) / la * da, p[1] + (a[1] - p[1]) / la * da], B = [p[0] + (b[0] - p[0]) / lb * db, p[1] + (b[1] - p[1]) / lb * db];
+    for (let i = 0; i <= 4; i++) { const t = i / 4, u = 1 - t; out.push([u * u * A[0] + 2 * u * t * p[0] + t * t * B[0], u * u * A[1] + 2 * u * t * p[1] + t * t * B[1]]); }
+  }
+  return out;
 }
 
-// Neighbour houses keep their flat vertex colours, with the pack's render on the walls and the
-// canal tiles on pitched roofs as brightness detail, projected in world metres (no UVs needed).
-function neighbourMaterial() {
-  // fully matte, with less sky reflected; walls keep a faint render grain, roofs are plain
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, side: THREE.DoubleSide, flatShading: true });
-  const wall = pbrSet('crepi');
-  if (!wall) return mat;
+// Fully matte, with less sky reflected, so only light and shade give the volumes their shape.
+function neighbourMaterial(clears = false) {
+  const mat = new THREE.MeshStandardMaterial({ color: 0xf4efe6, roughness: 1, metalness: 0, side: THREE.DoubleSide });
   mat.onBeforeCompile = (sh) => {
-    sh.uniforms.wallTex = { value: wall.map };
-    sh.vertexShader = 'varying vec3 vNbW;\n' + sh.vertexShader.replace('#include <project_vertex>',
-      '#include <project_vertex>\n  vNbW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-    sh.fragmentShader = 'uniform sampler2D wallTex;\nvarying vec3 vNbW;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
-      { vec3 an = abs(normalize(cross(dFdx(vNbW), dFdy(vNbW))));
-        const vec3 Y = vec3(0.299, 0.587, 0.114);
-        vec2 uw = (an.x > an.z ? vNbW.zy : vNbW.xy) / ${wall.metres.toFixed(1)};
-        float w = dot(texture2D(wallTex, uw).rgb, Y) / max(dot(textureLod(wallTex, vec2(0.5), 12.0).rgb, Y), 0.01);
-        float up = smoothstep(0.35, 0.6, an.y); // any roof, pitched or flat
-        diffuseColor.rgb *= mix(clamp(w, 0.65, 1.35), 1.0, up) * 0.92; }`) // roofs stay plain
-      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+    sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
       reflectedLight.directSpecular *= 0.25; reflectedLight.indirectSpecular *= 0.3;`);
+    if (!clears) return;
+    sh.uniforms.uSight = sight;
+    sh.vertexShader = HOUSE_SIGHT + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvClear = clearHouse();');
+    sh.fragmentShader = GRAIN + 'varying float vClear;\n' + sh.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (vClear > 0. && grain() >= 1. - vClear) discard;');
   };
-  mat.customProgramCacheKey = () => 'neighbours-plain-roofs';
+  mat.customProgramCacheKey = () => 'neighbours-plain' + clears;
   return mat;
 }
 
@@ -533,12 +623,15 @@ function photoSea(oImg, dImg, N) {
     }
     return [R / n, G / n, B / n];
   };
-  const wet = new Uint8Array(N * N);
+  const wet = new Uint8Array(N * N), deep = new Uint8Array(N * N);
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
     const px = ((i + 0.5) / N) * O.w, py = ((j + 0.5) / N) * O.h;
     const dx = DRONE_X[0] * px + DRONE_X[1] * py + DRONE_X[2], dy = DRONE_Y[0] * px + DRONE_Y[1] * py + DRONE_Y[2];
-    const [r, g, b] = dx > 10 && dy > 10 && dx < Dr.w - 10 && dy < Dr.h - 10 ? avg(Dr, dx, dy, 1.5) : avg(O, px, py, 2);
-    wet[j * N + i] = b - r > 14 && b > g * 0.8 && r + g + b < 430 ? 1 : 0;
+    const k = Dr.w / DRONE_W, air = dx > 10 && dy > 10 && dx < DRONE_W - 10 && dy < DRONE_H - 10;
+    const [r, g, b] = air ? avg(Dr, dx * k, dy * k, 1.5 * k) : avg(O, px, py, 2);
+    // the green shallows of the aerial are water too
+    wet[j * N + i] = b - r > (air ? 8 : 14) && b > g * (air ? .7 : .8) && r + g + b < 430 ? 1 : 0;
+    if (r + g + b < 230) deep[j * N + i] = 1;
   }
   const flood = (src, seeds, val) => { // cells equal to val reachable from the seeds
     const out = new Uint8Array(N * N), st = [];
@@ -555,7 +648,7 @@ function photoSea(oImg, dImg, N) {
   };
   const border = [];
   for (let t = 0; t < N; t++) border.push(t, (N - 1) * N + t, t * N, t * N + N - 1);
-  const sea = flood(wet, border, 1);
+  const sea = flood(wet, border.filter((k) => deep[k]), 1);
   { // land specks under 20 m² inside the sea are glints or foam
     const seen = new Uint8Array(N * N);
     for (let k = 0; k < N * N; k++) {

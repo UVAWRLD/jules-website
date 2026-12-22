@@ -1,7 +1,9 @@
 // Club-local metres, east / south. The court slabs, ramps and the delivery yard
 // stay on survey grade. The banks below interpolate back to the wider survey.
+import { bed, soften } from './edges.js';
 import * as THREE from 'three';
 import { ACCESS, walkGrade } from './config.js';
+import { leafMaterial, shrub } from './nature.js';
 
 const sin = Math.sin, cos = Math.cos;
 function random(seed) {
@@ -68,82 +70,45 @@ export function oliveSpray() {
   return geometry();
 }
 
-// Small leafy branch clusters along the outside of the hedge. The centre
-// stays opaque, only the irregular silhouette needs alpha-tested geometry.
-function hedgeSprays(root, roof, masses, add) {
-  const rand = random(7889);
-  const sheet = document.createElement('canvas');
-  sheet.width = sheet.height = 256;
-  const ctx = sheet.getContext('2d');
-  for (let j = 0; j < 14; j++) {
-    const a = j * 2.4, length = 46 + 73 * rand();
-    ctx.strokeStyle = '#938866';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(128, 128);
-    ctx.lineTo(128 + length * cos(a), 128 + length * sin(a));
-    ctx.stroke();
-    for (let i = 0; i < 22; i++) {
-      const t = i / 22, side = i % 2 ? -1 : 1, b = a + side * (.39 + rand());
-      const u = 128 + length * t * cos(a), v = 128 + length * t * sin(a);
-      ctx.fillStyle = ['#c6cbb5', '#84896d', '#a8b186', '#e3e2bc'][Math.floor(rand() * 4)];
-      ctx.beginPath();
-      ctx.ellipse(u + 8 * cos(b), v + 8 * sin(b), 11 + rand() * 5, 4 + rand() * 3, b, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-  const map = new THREE.CanvasTexture(sheet);
-  map.colorSpace = THREE.SRGBColorSpace;
-  const xyz = [], nor = [], uv = [], rgb = [], idx = [];
-  const card = (x, y, z, a, tilt, size, color, shade) => {
-    const k = xyz.length / 3, u = cos(a), v = sin(a), h = sin(tilt), w = cos(tilt);
+// The hedges and cypresses: leafy branch ends around a small dark heart, a few shapes turned
+// and scaled for every plant (see shrub in nature.js).
+function hedges(root, masses, material) {
+  const shapes = [shrub(104, { size: .66 }), shrub(104, { size: .66 }), shrub(104, { size: .66 }), shrub(330, { size: .72, tall: true })];
+  const at = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), rand = random(7889);
+  shapes.forEach((geo, k) => {
+    const list = masses.filter((b, i) => (b.tall ? 3 : i % 3) === k);
+    const mesh = new THREE.InstancedMesh(geo, material, list.length);
+    list.forEach(({ x, z, r, h, base, green, tall }, i) => {
+      q.setFromAxisAngle(up, rand() * 6.283);
+      const w = r * (tall ? 1 : 1.02);
+      mesh.setMatrixAt(i, at.compose(new THREE.Vector3(x, base - .08, z), q, new THREE.Vector3(w, tall ? h / 6 : h * .92, w)));
+      mesh.setColorAt(i, green.clone().multiplyScalar(1.55 + .5 * rand()));
+    });
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.userData.planting = true;
+    root.add(mesh);
+  });
+}
+
+// The climbing plant beside the reception awning in the entrance photo.
+function ivy(roof, material, add) {
+  const rand = random(7889), xyz = [], nor = [], uv = [], rgb = [], idx = [], c = new THREE.Color(0x4f5d38);
+  for (let n = 0; n < 322; n++) {
+    const t = rand(), k = xyz.length / 3;
+    const x = 6.14 + rand() * .3, y = .7 + t * 3.1, z = 2.2 + (rand() - .5) * (.6 + .72 * t) + .084 * sin(t * 18);
+    const a = rand() * 1.7 - .85, tilt = rand() * .71, size = .17 + .12 * rand(), shade = .8 + .85 * rand() + .4 * t;
+    const u = cos(a), v = sin(a), h = sin(tilt), w = cos(tilt);
     for (const [i, j] of [[-1, -1], [-1, 1], [1, 1], [1, -1]]) {
       xyz.push(x + (u * j * h - v * i) * size, y + w * j * size, z + (v * j * h + u * i) * size);
-      nor.push(u * .73, .66 + .22 * j, v * .73);
-      uv.push((i + 1) / 2, (j + 1) / 2);
-      const f = shade * (1 + j * .21);
-      rgb.push(color.r * f, color.g * f, color.b * f);
+      nor.push(u * .73, .66 + .22 * j, v * .73); uv.push(.5 + i * .44, .5 + j * .44);
+      const f = shade * (1 + j * .21); rgb.push(c.r * f, c.g * f, c.b * f);
     }
     idx.push(k, k + 1, k + 2, k, k + 2, k + 3);
-  };
-  for (const { x, z, r, h, base, green, tall } of masses) {
-    const count = tall ? 128 : 51;
-    for (let k = 0; k < count; k++) {
-      const t = (.5 + k) / count, a = k * 2.4 + .8 * rand();
-      const d = r * (.86 + rand() * .22) * Math.sqrt(1 - ((t - .43) / .58) ** 2) * (tall ? 1.05 - .51 * t : 1);
-      card(x + d * cos(a), base + t * h, z + d * sin(a), a, .13 + .78 * rand(),
-        (.22 + rand() * .18) * Math.min(1.53, r), green, (.9 + rand() * .72) * (.75 + t));
-    }
   }
-  function batch() {
-    const g = new THREE.BufferGeometry();
-    for (const [name, data, n] of [['position', xyz, 3], ['normal', nor, 3], ['color', rgb, 3], ['uv', uv, 2]]) {
-      g.setAttribute(name, new THREE.Float32BufferAttribute(data, n));
-      data.length = 0;
-    }
-    g.setIndex(idx);
-    idx.length = 0;
-    return g;
-  }
-  const hedgeMesh = batch();
-  // The climbing plant beside the reception awning in the entrance photo.
-  const ivy = new THREE.Color(0x567031);
-  for (let k = 0; k < 322; k++) {
-    const t = rand();
-    card(6.2 + rand() * .28, .32 + t * 3.02, -3.23 + (rand() - .5) * (.38 + .84 * t) + .084 * sin(t * 18),
-      rand() * 1.7 - .85, rand() * .71, .17 + .12 * rand(), ivy, .63 + 1.16 * rand() + .47 * t);
-  }
-  const ivyMesh = batch();
-  const brush = new THREE.MeshStandardMaterial({ map, vertexColors: true, roughness: .9, alphaTest: .43,
-    side: THREE.DoubleSide, alphaToCoverage: true });
-  brush.userData.clay = { color: [.515, .556, .463], amt: .96 };
-  // Back faces light like their branch, avoiding black cut-out silhouettes.
-  brush.onBeforeCompile = sh => {
-    sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>',
-      '#include <normal_fragment_begin>\nnormal *= faceDirection; nonPerturbedNormal = normal;');
-  };
-  add(root, hedgeMesh, brush).castShadow = false;
-  add(roof, ivyMesh, brush);
+  const g = new THREE.BufferGeometry();
+  for (const [name, data, n] of [['position', xyz, 3], ['normal', nor, 3], ['color', rgb, 3], ['uv', uv, 2]]) g.setAttribute(name, new THREE.Float32BufferAttribute(data, n));
+  g.setIndex(idx);
+  add(roof, g, material);
 }
 
 export function landscape(root, groundAt, m, box, line, disc, add, roof, gate = { x: 21.3, y: .06, skew: -.042 }) {
@@ -175,51 +140,16 @@ export function landscape(root, groundAt, m, box, line, disc, add, roof, gate = 
   }
   for (let i = 0; i < 30; i++) {
     const x = -15 + rand() * 29;
-    bush(x, 31.5 + rand() * 3.2, .85 + rand(), 1 + rand());
+    const z = 31.5 + rand() * 3.2, r = .85 + rand(), h = 1 + rand();
+    if (x > .4) continue; // the boules court takes this bed
+    bush(x, z, r, h);
   }
   for (let i = 0; i < 19; i++) {
     bush(-13.5 - 1.6 * rand(), -14 + i * 1.44, 1.38 + rand() * .89, 1.32 + rand() * 1.91);
   }
-  hedgeSprays(root, roof, masses, add);
-  const unit = new THREE.SphereGeometry(1, 11, 7);
-  const mass = new THREE.BufferGeometry(), xyz = [], rgb = [], idx = [], uv = [];
-  for (const { x, z, h, r, base, green, tall } of masses) {
-    const start = xyz.length / 3, p = unit.attributes.position;
-    for (let j = 0; j < p.count; j++) {
-      const v = p.getY(j), t = .58 * v + .43;
-      const uneven = (.91 + .157 * sin(11 * p.getX(j) + 7 * p.getZ(j) + 13 * v + x + z * 2.7)) * (tall ? 1.05 - .51 * t : 1);
-      xyz.push(x + r * uneven * p.getX(j), base + h * t, z + r * uneven * p.getZ(j));
-      uv.push(unit.attributes.uv.getX(j) * r * 6, unit.attributes.uv.getY(j) * h * 1.8);
-      color.copy(green).multiplyScalar((.39 + .74 * t) * (.71 + rand() * .42));
-      rgb.push(color.r, color.g, color.b);
-    }
-    for (const j of unit.index.array) idx.push(j + start);
-  }
-  unit.dispose();
-  mass.setAttribute('position', new THREE.Float32BufferAttribute(xyz, 3));
-  mass.setAttribute('color', new THREE.Float32BufferAttribute(rgb, 3));
-  mass.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  mass.setIndex(idx);
-  mass.computeVertexNormals();
-  // Small leaves mottled by sky light. Share one repeat between all the hedges.
-  const leaf = document.createElement('canvas');
-  leaf.width = leaf.height = 256;
-  const ctx = leaf.getContext('2d');
-  ctx.fillStyle = '#686858';
-  ctx.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 4600; i++) {
-    const tone = 75 + Math.floor(rand() * 178);
-    ctx.fillStyle = 'rgb(' + tone + ',' + tone + ',' + tone + ')';
-    ctx.beginPath();
-    ctx.ellipse(rand() * 256, rand() * 256, 2 + rand() * 4, 1 + rand() * 2, rand() * Math.PI, 0, 2 * Math.PI);
-    ctx.fill();
-  }
-  const map = new THREE.CanvasTexture(leaf);
-  map.wrapS = map.wrapT = THREE.RepeatWrapping;
-  const hedge = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .94, map,
-    bumpMap: map, bumpScale: .031, color: new THREE.Color(1.36, 1.48, 1.28) });
-  hedge.userData.clay = { color: [.437, .465, .393], amt: .96 };
-  add(root, mass, hedge);
+  const leaves = leafMaterial();
+  hedges(root, masses, leaves);
+  ivy(roof, leaves, add);
   for (let i = 0; i < 265; i++) {
     const x = i % 2 ? 15.52 + rand() * 1.23 : -2.03 - rand() * 2.55;
     const z = i % 2 ? -8.4 + rand() * 36 : 7.7 + rand() * 22;
@@ -261,7 +191,7 @@ export function landscape(root, groundAt, m, box, line, disc, add, roof, gate = 
   // Low stone retaining wall along the planted bank and gravel margin of the lane.
   box(root, m.stone, -4.55, -.09, 6.38, .27, .58, 16.8);
   box(root, m.concrete, -4.55, .49, 6.38, .33, .061, 16.82);
-  box(root, m.gravel, -2.76, -.022, 3.65, 3.27, .057, 11.96);
+  add(root, bed([[-4.4, -2.33], [-1.125, -2.33], [-1.125, 9.63], [-4.4, 9.63]], { top: .035, ground, reach: .7 }), soften(m.gravel)).castShadow = false;
   const north = ACCESS.z - ACCESS.half, south = ACCESS.z + ACCESS.half;
   for (const [a,b] of [[-8.3, north], [south, 17.1]]) {
     box(root, m.stone, 15.38, -.09, (a+b)/2, .28, .43, b-a);
@@ -270,28 +200,10 @@ export function landscape(root, groundAt, m, box, line, disc, add, roof, gate = 
       box(root, m.concrete, 15.38, .34, a + span*(j+.5), .34, .056, span-.008);
   }
 
-  // The broad cross path in the club aerial runs around the south end
-  // of both tennis courts, with a second connection under the pines.
-  box(root, m.path, 11.5, -.17, 20.2, 3, .198, 10.4);
-  for (const [a,b] of [[10,20.5],[20.5,60]]) {
-    const y = walkGrade((a+b)/2), angle = Math.atan2(walkGrade(b)-walkGrade(a), b-a);
-    const length = (b-a)/Math.cos(angle);
-    const paving = box(root, m.path, (a+b)/2, y-.21, 27.2, length, .21, 3.6);
-    paving.rotation.z = angle;
-    for (const z of [25.34,29.06]) {
-      if (a === 10 && z < 27) continue;
-      box(root, m.concrete, (a+b)/2, y-.21, z, length, .255, .12).rotation.z = angle;
-    }
-  }
-  // Walk beside the fence and a splayed crossing from the forecourt.
-  // Warp the last edge onto the surveyed court slab, including its yaw.
-  for (const [a,b] of [[-9,north],[south,25.4]]) {
-    box(root, m.path, 19.66, -.26, (a+b)/2, 1.68, .288, b-a);
-    for (const x of [18.77,20.55])
-      box(root, m.concrete, x, -.26, (a+b)/2, .1, .296, b-a);
-  }
-  for (const [a,b,ya,yb] of [[14.08,18.82,.016,.028], [18.82,20.5,.028,.028], [20.5,gate.x,.028,gate.y]]) {
-    const mesh = box(root, m.path, (a+b)/2, -.36, ACCESS.z, b-a, .36, 2*ACCESS.half);
+  // The ways between the courts are the bare ground of the aerial. Only the
+  // wicket keeps a concrete doorstep, warped onto the surveyed court slab.
+  for (const [a,b,ya,yb] of [[20.5,gate.x,.0,gate.y]]) {
+    const mesh = box(root, m.concrete, (a+b)/2, -.36, ACCESS.z, b-a, .36, 2*ACCESS.half);
     const geo = mesh.geometry, p = geo.attributes.position;
     for (let i = 0; i < p.count; i++) {
       const last = p.getX(i) > 0;
