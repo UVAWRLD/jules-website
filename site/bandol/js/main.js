@@ -46,6 +46,8 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPrefer
 const density = () => Math.min(devicePixelRatio, 1.75, Math.max(1, Math.sqrt(3.2e6 / (innerWidth * innerHeight))));
 renderer.setPixelRatio(density());
 renderer.setSize(innerWidth, innerHeight);
+// Asking for each shader's error report makes the browser finish them one by one (10 s on a first visit).
+renderer.debug.checkShaderErrors = new URLSearchParams(location.search).has('debug');
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.shadowMap.autoUpdate = false; // the site is static: redraw the shadow map only when something changes
@@ -110,8 +112,11 @@ scene.add(hemi);
 
 // --- Load ---------------------------------------------------------------------
 const pct = $('#loader-pct');
-let loaded = 0; const TOTAL = 13; // includes the first frame
-const step = (p) => p.then((v) => { const f = ++loaded / TOTAL; pct.textContent = String(Math.round(f * 100)).padStart(2, '0'); document.body.style.setProperty('--p', f.toFixed(3)); return v; });
+// The downloads take the counter to 60, building the scene's shaders takes it on to 99, the first frame ends it.
+let loaded = 0; const TOTAL = 14;
+const count = (f) => { pct.textContent = String(Math.round(f * 100)).padStart(2, '0'); document.body.style.setProperty('--p', f.toFixed(3)); };
+const step = (p) => p.then((v) => { count(.6 * ++loaded / TOTAL); return v; });
+const building = (f) => count(.62 + .37 * f);
 const json = (url) => get(url, 'json');
 const gltf = new GLTFLoader();
 // Use the same pinned Three release as the import map. Keep the originals
@@ -174,7 +179,7 @@ async function loadRelief() {
 }
 
 const [relief, ortho, terrain, site, buildings, hdr, textureSets, gilera, vespa, padelRacket, tennisRacket] = await Promise.all([
-  loadRelief(),
+  step(loadRelief()),
   step(sturdy('assets/ortho.jpg', (u) => new THREE.TextureLoader().loadAsync(u))),
   step(json('data/terrain.json')),
   step(json('data/site.json')),
@@ -225,7 +230,7 @@ const padelFrames = PADEL.map((d) => ({ c: new THREE.Vector2(d.x, d.z), ang: d.a
 const frames = [...tennis.map((t) => t.f), ...padelFrames];
 const avoid = (x, z) => frames.some((f) => inFrame(f, x, z, 1)) || tarmacAt(x, z) > -.9;
 
-const world = await buildTerrain(scene, { ortho, terrain, buildings, avoid, courts: frames, survey, relief });
+const world = await step(buildTerrain(scene, { ortho, terrain, buildings, avoid, courts: frames, survey, relief }));
 const updateVisibility = siteVisibility(world);
 const Y0 = world.clubY;
 sight.value.set(CLUB.x + 1.8, Y0 + 3.5, CLUB.z + 5.5, 1);
@@ -970,6 +975,8 @@ controls.update();
 // loop and out of the survey sweep, where the surroundings are still forming.
 const courtView = new THREE.WebGLRenderTarget(512, 256, {
   type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter,
+  samples: composer.renderTarget2.samples, // as the picture itself, or the graphics chip prepares every material twice
+  depthTexture: new THREE.DepthTexture(512, 256, THREE.UnsignedIntType),
 });
 function captureCourt() {
   const glass = clubs.after.glass;
@@ -995,11 +1002,75 @@ function captureCourt() {
 
 // Only warm the opening view. Compiling hidden alternatives, the whole town
 // and the blurred gallery before Entrer increases both memory use and latency.
-async function warmUp() {
-  if (renderer.compileAsync) {
-    await Promise.race([renderer.compileAsync(scene, camera), new Promise(r => setTimeout(r, 2500))])
-      .catch(e => console.warn('warm-up', e));
+// A first visit has every shader to build. three links them on first use, one at a time with the page
+// frozen (35 s on a fast Mac); asked for up front they build side by side, in the background. The render
+// target must be set first: three builds another version of each for the screen, which is never drawn.
+async function prepare(what, eye) {
+  const target = renderer.getRenderTarget(), cut = (o) => [].concat(o.material)[0].clippingPlanes?.length, whole = [], halved = [];
+  what.traverseVisible((o) => { if (o.material) (cut(o) ? halved : whole).push(o); });
+  const build = (list) => renderer.compile({ traverse: (f) => list.forEach(f), traverseVisible() {} }, eye, what);
+  renderer.setRenderTarget(composer.renderTarget2);
+  const materials = [...build(whole)];
+  // compile() leaves the cutting plane out; it uses the count of the last thing drawn, so draw one cut speck first.
+  const speck = new THREE.Mesh(new THREE.PlaneGeometry(.01, .01), new THREE.MeshBasicMaterial({ clippingPlanes: [new THREE.Plane()] }));
+  speck.frustumCulled = false;
+  const bare = new THREE.Scene(); bare.add(speck);
+  renderer.render(bare, eye);
+  materials.push(...build(halved));
+  speck.geometry.dispose(); speck.material.dispose();
+  renderer.setRenderTarget(target);
+  const waiting = new Set(materials.map((m) => renderer.properties.get(m).currentProgram).filter(Boolean)), all = waiting.size;
+  let moved = performance.now();
+  while (waiting.size) {
+    const before = waiting.size;
+    for (const program of waiting) if (program.isReady()) waiting.delete(program);
+    if (waiting.size < before) moved = performance.now();
+    else if (performance.now() - moved > 15000) break; // nothing new: let the first frame build the rest
+    building(.3 * (1 - waiting.size / all));
+    if (waiting.size) await new Promise((r) => setTimeout(r, 30));
   }
+}
+// Being built is not enough: the graphics chip finishes a material the first time it is drawn. Draw one object
+// of each kind, a few at a time, so the page stays alive and the counter moves.
+async function firstDraws(what, eye) {
+  const LAYER = 31, gl = renderer.getContext(), lights = [], kinds = new Map();
+  what.traverseVisible((o) => {
+    if (o.isLight) return lights.push(o);
+    if (!o.material || !o.geometry) return;
+    const g = o.geometry.attributes;
+    const shape = Object.keys(g).map((k) => k + (g[k].array?.BYTES_PER_ELEMENT || '') + g[k].itemSize + g[k].normalized).join() + !!o.instanceColor;
+    for (const m of [o.material].flat()) {
+      const key = [renderer.properties.get(m).currentProgram?.id, shape, m.transparent, m.blending, m.depthWrite, m.colorWrite].join('|');
+      if (!kinds.has(key)) kinds.set(key, o);
+    }
+  });
+  const list = [...new Set(kinds.values())], view = eye.clone(), target = renderer.getRenderTarget();
+  view.layers.set(LAYER);
+  for (const l of lights) l.layers.enable(LAYER);
+  renderer.shadowMap.needsUpdate = true;
+  for (let i = 0, size = 1; i < list.length;) {
+    const some = list.slice(i, i + size).map((o) => [o, o.frustumCulled]), from = performance.now();
+    for (const [o] of some) { o.layers.enable(LAYER); o.frustumCulled = false; }
+    renderer.setRenderTarget(composer.renderTarget2);
+    renderer.render(what, view);
+    renderer.setRenderTarget(target);
+    for (const [o, culled] of some) { o.layers.disable(LAYER); o.frustumCulled = culled; }
+    const done = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    gl.flush();
+    do await new Promise((r) => setTimeout(r, 4));
+    while (done && gl.getSyncParameter(done, gl.SYNC_STATUS) !== gl.SIGNALED && performance.now() - from < 8000);
+    if (done) gl.deleteSync(done);
+    i += some.length;
+    const took = performance.now() - from;
+    if (took > 8000) break; // a browser that never answers: carry on, the first frame does the rest
+    size = took < 40 ? Math.min(size * 2, 16) : took > 160 ? 1 : size;
+    building(.3 + .7 * i / list.length);
+  }
+  for (const l of lights) l.layers.disable(LAYER);
+}
+async function warmUp() {
+  await prepare(scene, camera);
+  await firstDraws(scene, camera);
   renderer.shadowMap.needsUpdate = true;
   captureCourt();
   if (survey) {
@@ -1012,7 +1083,8 @@ async function warmUp() {
   }
   drawFrame();
 }
-await step(warmUp());
+await warmUp();
+count(1);
 match = setupMatch();
 const bench = measure ? (await import('./benchmark.js')).benchmark({
   renderer, composer, camera, controls, local, setInterior, fixedBench,
